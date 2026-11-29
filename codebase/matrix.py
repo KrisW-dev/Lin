@@ -1,7 +1,7 @@
 # matrix.py
 from __future__ import annotations
 import warnings
-from sympy import Matrix as SympyMatrix, latex, sympify
+from sympy import Matrix as SympyMatrix, latex, sympify, Symbol, Poly
 
 try:
     from IPython.display import display as _display, Latex
@@ -376,6 +376,43 @@ class Matrix:
         if ncols is None:
             ncols = nrows
         return cls._wrap(SympyMatrix.zeros(nrows, ncols))
+
+    # ------------------------------------------------------------------
+    # Characteristic polynomial
+    # ------------------------------------------------------------------
+
+    def charpoly(self, field=None):
+        """The characteristic polynomial det(xI - A), as a SymPy Poly over
+        ``field`` (default ``QQ``)."""
+        from field import QQ
+        if field is None:
+            field = QQ
+        x = Symbol("x")
+        poly = self._m.charpoly(x)                      # sympy Matrix.charpoly -> PurePoly
+        return Poly(poly.as_expr(), x, domain=field.sympy_domain)
+
+    def is_sqf_charpoly(self):
+        """True iff charpoly has no repeated roots over the algebraic closure.
+
+        This is the diagonalisability *gate*: over any field containing all
+        eigenvalues, A is diagonalisable iff charpoly is square-free.
+        """
+        f = self.charpoly()
+        return f.is_sqf
+
+    def factor_charpoly(self, field=None):
+        """Factor the characteristic polynomial over ``field`` (default QQ).
+
+        Returns a list of ``(factor_poly, multiplicity)`` pairs, each factor
+        irreducible over ``field``.  The factors are Poly objects whose
+        domain is ``field.sympy_domain``.
+        """
+        from field import QQ
+        if field is None:
+            field = QQ
+        f = self.charpoly(field)
+        _, factors = f.factor_list()
+        return list(factors)
 
     # ------------------------------------------------------------------
     # LaTeX

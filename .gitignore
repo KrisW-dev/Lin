@@ -31,4 +31,9 @@ notebooks/
 .venv
 env/
 venv/
-.vscode/settings.json       # optional: ignore if you don't want to share editor config
+
+# VS Code config
+.vscode/
+
+# pdoc-generated HTML
+html_doc/
