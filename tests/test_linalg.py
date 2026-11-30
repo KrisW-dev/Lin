@@ -235,7 +235,7 @@ def test_transition_matrix_identity():
     V = VectorSpace(2)
     B = [Vector((1, 0), V), Vector((0, 1), V)]
     P = V.transition_matrix(B, B)
-    assert P == Matrix.identity(2)
+    assert P == Matrix.identity(2, QQ)
 
 
 def test_transition_matrix_primary():
@@ -257,7 +257,7 @@ def test_transition_matrix_inverse_relation():
     B2 = [Vector((1, 1), V), Vector((1, -1), V)]
     P12 = V.transition_matrix(B1, B2)
     P21 = V.transition_matrix(B2, B1)
-    assert P12 * P21 == Matrix.identity(2)
+    assert P12 * P21 == Matrix.identity(2, QQ)
 
 
 def test_transition_matrix_dual_is_transpose():

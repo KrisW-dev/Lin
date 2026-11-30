@@ -10,15 +10,18 @@ except ImportError:
     _HAVE_IPYTHON = False
 
 
-def I(n):
-    return Matrix.identity(n)
+def I(n, fld=None):
+    from field import QQ
+    return Matrix.identity(n, fld if fld is not None else QQ)
 
 
-def Z(m, n=None):
-    return Matrix.zero(m, n)
+def Z(m, n=None, fld=None):
+    from field import QQ
+    return Matrix.zero(m, n if n is not None else m, fld if fld is not None else QQ)
 
-def E(i, j, shape):
-    return Matrix.elementary(i, j, shape)
+def E(i, j, shape, fld=None):
+    from field import QQ
+    return Matrix.elementary(i, j, shape, fld if fld is not None else QQ)
 
 
 def _exact(x):
@@ -306,37 +309,6 @@ class Matrix:
     def nullspace(self):
         return [Matrix._wrap(v, field=self._field) for v in self._m.nullspace()]
 
-    # def _eigenspace(self, lam):
-    #     """Basis of ker(A - lam I) over lam.field, as a list of Vectors
-    #     whose coords are Scalars over lam.field.
-
-    #     Uses DomainMatrix for the elimination, so the arithmetic is done
-    #     in lam.field.sympy_domain (e.g. an AlgebraicField for irrational
-    #     eigenvalues).
-    #     """
-    #     from sympy.polys.matrices import DomainMatrix
-    #     from linalg import Vector, VectorSpace
-    #     from polynomial import Scalar
-
-    #     dom = lam.field.sympy_domain
-    #     n = self.nrows
-    #     M = DomainMatrix.from_Matrix(self._m).convert_to(dom)
-    #     lam_dom = dom.from_sympy(lam._sympy)
-    #     I_dom = DomainMatrix.eye(n, dom)
-    #     # A - lam I in the domain
-    #     shifted = M - I_dom.scalarmul(lam_dom)
-
-    #     ns = shifted.nullspace()          # DomainMatrix, n x k
-    #     ns_sympy = ns.to_Matrix()         # back to a SymPy Matrix
-
-    #     V = VectorSpace(n, field=lam.field)
-    #     basis = []
-    #     for j in range(ns_sympy.cols):
-    #         coords = tuple(Scalar(ns_sympy[i, j], lam.field)
-    #                     for i in range(ns_sympy.rows))
-    #         basis.append(Vector(coords, V))
-    #     return basis
-
     def _eigenspace(self, lam):
         """Basis of ker(A - lam I) over lam.field, as a list of Vectors
         whose coords are Scalars over lam.field.
@@ -365,33 +337,25 @@ class Matrix:
     # ---- identity / zero / elementary ----------------------------
 
     @classmethod
-    def identity(cls, n):
-        from field import QQ
-        return cls._wrap(SympyMatrix.eye(n), field=QQ)
+    def identity(cls, n, fld):
+        return cls._wrap(SympyMatrix.eye(n), field = fld)
 
     @classmethod
-    def zero(cls, nrows, ncols=None):
-        from field import QQ
-        if ncols is None:
-            ncols = nrows
-        return cls._wrap(SympyMatrix.zeros(nrows, ncols), field=QQ)
+    def zero(cls, nrows, ncols, fld):
+        return cls._wrap(SympyMatrix.zeros(nrows, ncols),field=fld)
 
     @classmethod
-    def elementary(cls, i, j, shape):
+    def elementary(cls, i, j, shape, fld):
         """The elementary matrix E_{i,j} of M_{m x n}: 1 at (i, j), 0 elsewhere.
 
         ``shape`` is a pair (m, n).
         """
-        from field import QQ
         m, n = shape
         if not (1 <= i <= m and 1 <= j <= n):
-            raise IndexError(
-                f"elementary({i}, {j}, {(m, n)}): position out of range "
-                f"for {m}x{n}"
-            )
+            raise IndexError(f"elementary({i}, {j}, {(m, n)}): position out of range for {m}x{n}")
         M = SympyMatrix.zeros(m, n)
         M[i - 1, j - 1] = 1
-        return cls._wrap(M, field=QQ)
+        return cls._wrap(M, field=fld)
 
     # ---- acteristic polynomial / spectrum --------------------
 
@@ -408,6 +372,35 @@ class Matrix:
 
     def is_sqf_charpoly(self):
         return self.charpoly().to_sympy_poly().is_sqf
+
+    def minpoly(self):
+        """The minimal polynomial of A, as a Polynomial over its field.
+
+        Computes the smallest k such that {I, A, A^2, ..., A^k} is linearly
+        dependent, then solves for the coefficients.
+        """
+        from polynomial import Polynomial, Scalar
+        from linalg import Vector, VectorSpace
+        import sympy as sp
+
+        n = self.nrows
+        field = self._field
+
+        # Flatten A^k into R^{n^2} as rows, find first linear dependence
+        powers = [Matrix.identity(n, field)]
+        for k in range(1, n * n + 1):
+            powers.append(self ** k)
+            # Build the n^2 x (k+1) matrix whose columns are vec(A^i)
+            vecs = [list(p._m) for p in powers]    # each is n^2 entries, row-major
+            M = Matrix(vecs, field=field).T()
+            if M.rank() < k + 1:
+                # solve M * coeffs = 0 for a nonzero coeffs vector
+                ns = M.nullspace()
+                if ns:
+                    # first column of the nullspace is the minpoly coefficients
+                    coeffs = [Scalar(ns[0][i, 1], field) for i in range(1, ns[0].nrows + 1)]
+                    return Polynomial(coeffs, field)
+        raise RuntimeError("minimal polynomial not found (should be unreachable)")
 
     def spectre(self, field=None):
         from field import QQ, AlgebraicField

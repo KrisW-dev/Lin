@@ -6,6 +6,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
 import warnings
 from contextlib import contextmanager
 from sympy import Integer, Rational, symbols
+from field import QQ
 from matrix import Matrix, E
 
 
@@ -162,24 +163,24 @@ def test_rref_singular_square_raises():
 # ----------------------------------------------------------------------
 
 def test_identity_and_zero():
-    I = Matrix.identity(3)
+    I = Matrix.identity(3, QQ)
     assert I.shape == (3, 3)
     for i in range(1, 4):
         for j in range(1, 4):
             assert I[i, j] == (1 if i == j else 0)
 
-    Z = Matrix.zero(2, 3)
+    Z = Matrix.zero(2, 3, QQ)
     assert Z.shape == (2, 3)
     for i in range(1, 3):
         for j in range(1, 4):
             assert Z[i, j] == 0
 
-    Zsq = Matrix.zero(2)
+    Zsq = Matrix.zero(2, 2, QQ)
     assert Zsq.shape == (2, 2)
 
     A = Matrix([[1, 2, 3], [4, 5, 6], [7, 8, 9]])
-    assert A * Matrix.identity(3) == A
-    assert Matrix.zero(3) * A == Matrix.zero(3)
+    assert A * Matrix.identity(3, QQ) == A
+    assert Matrix.zero(3, 3, QQ) * A == Matrix.zero(3, 3, QQ)
 
 
 # ----------------------------------------------------------------------
@@ -313,34 +314,32 @@ def test_arithmetic_drops_flags():
     assert Ainv._stack_rows == []
 
     # matrix product with a compatible operand also drops flags
-    N = A.augment(b) * Matrix.identity(3)   # 2x3 * 3x3 -> 2x3
+    N = A.augment(b) * Matrix.identity(3, QQ)   # 2x3 * 3x3 -> 2x3
     assert N._aug_cols == []
     assert N._stack_rows == []
 
 
 def test_elementary_matrix():
-    E12 = Matrix.elementary(1, 2, (2, 3))
+    E12 = Matrix.elementary(1, 2, (2, 3), QQ)
     assert E12 == Matrix([[0, 1, 0], [0, 0, 0]])
 
-    E33 = Matrix.elementary(3, 3, (3, 3))
+    E33 = Matrix.elementary(3, 3, (3, 3), QQ)
     assert E33[3, 3] == 1
     assert E33[1, 1] == 0
 
-    # canonical basis of M_2x2 sums to the all-ones matrix
-    basis = [Matrix.elementary(i, j, (2, 2))
+    basis = [Matrix.elementary(i, j, (2, 2), QQ)
              for i in (1, 2) for j in (1, 2)]
     total = basis[0] + basis[1] + basis[2] + basis[3]
     assert total == Matrix([[1, 1], [1, 1]])
 
-    # out of range
     with raises(IndexError):
-        Matrix.elementary(3, 1, (2, 2))
+        Matrix.elementary(3, 1, (2, 2), QQ)
     with raises(IndexError):
-        Matrix.elementary(1, 4, (2, 3))
+        Matrix.elementary(1, 4, (2, 3), QQ)
 
 
 def test_e_wrapper():
-    assert E(1, 2, (2, 3)) == Matrix.elementary(1, 2, (2, 3))
+    assert E(1, 2, (2, 3)) == Matrix.elementary(1, 2, (2, 3), QQ)
     
 # ----------------------------------------------------------------------
 # minimal runner
