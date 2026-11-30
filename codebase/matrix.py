@@ -1,7 +1,7 @@
 # matrix.py
 from __future__ import annotations
 import warnings
-from sympy import Matrix as SympyMatrix, latex, sympify, Symbol, Poly, factor
+from sympy import Matrix as SympyMatrix, latex, sympify, Symbol
 
 try:
     from IPython.display import display as _display, Latex
@@ -9,14 +9,24 @@ try:
 except ImportError:
     _HAVE_IPYTHON = False
 
+
 def I(n):
     return Matrix.identity(n)
+
 
 def Z(m, n=None):
     return Matrix.zero(m, n)
 
+def E(i, j, shape):
+    return Matrix.elementary(i, j, shape)
+
+
 def _exact(x):
-    """Coerce to a SymPy object; refuse floats (exact arithmetic only)."""
+    """Coerce to a SymPy object; refuse floats (exact arithmetic only).
+    Accepts Scalar: unwraps to its underlying SymPy expression."""
+    from polynomial import Scalar     # local import: avoids a cycle
+    if isinstance(x, Scalar):
+        return x._sympy
     x = sympify(x)
     if x.is_Float:
         raise TypeError(
@@ -29,34 +39,29 @@ def _exact(x):
 class Matrix:
     """Teaching-oriented, 1-indexed wrapper around sympy.Matrix.
 
-    Entries are always exact SymPy objects (Integer, Rational, symbols).
-    There is a single accessor syntax, square brackets, used for both
-    reading and writing:
+    Entries are always exact SymPy objects (Integer, Rational, symbols,
+    or the underlying SymPy expression of a Scalar).
+
+    A Matrix carries a ``field`` attribute (default QQ), used only for
+    display: entries are rendered through ``Scalar(entry, field)``, so a
+    matrix over an AlgebraicField shows its entries as linear combinations
+    of the field's generator alias.
 
         A[i, j]        read the (i, j) entry, 1-based
         A[i, j] = v    write the (i, j) entry, 1-based
-        A[k]           linear (row-major) read, 1-based
-        A[k] = v       linear (row-major) write, 1-based
-
-    Elementary row operations work directly on entries, e.g. on an
-    augmented matrix M = A.augment(b):
-
-        for j in range(1, M.ncols + 1):
-            M[2, j] = M[2, j] - 3 * M[1, j]
     """
 
-    # ------------------------------------------------------------------
-    # construction
-    # ------------------------------------------------------------------
-
     def __init__(self, data=None, *, _sympy=None,
-                 aug_cols=(), stack_rows=()):
+                 aug_cols=(), stack_rows=(), field=None):
+        from field import QQ
         if _sympy is not None:
             self._m = _sympy
         elif isinstance(data, Matrix):
             self._m = data._m.copy()
             aug_cols = data._aug_cols
             stack_rows = data._stack_rows
+            if field is None:
+                field = data._field
         elif isinstance(data, SympyMatrix):
             self._m = data.copy()
         elif data is None:
@@ -65,38 +70,33 @@ class Matrix:
             rows = [[_exact(x) for x in row] for row in data]
             self._m = SympyMatrix(rows)
 
-        # display-only structural flags; 0-based "after column/row k"
         self._aug_cols = list(aug_cols)
         self._stack_rows = list(stack_rows)
+        self._field = field if field is not None else QQ
 
     @classmethod
-    def _wrap(cls, sympy_mat, *, aug_cols=(), stack_rows=()):
-        return cls(_sympy=sympy_mat, aug_cols=aug_cols, stack_rows=stack_rows)
+    def _wrap(cls, sympy_mat, *, aug_cols=(), stack_rows=(), field=None):
+        return cls(_sympy=sympy_mat, aug_cols=aug_cols,
+                   stack_rows=stack_rows, field=field)
 
     def copy(self):
         return Matrix._wrap(self._m.copy(),
                             aug_cols=self._aug_cols,
-                            stack_rows=self._stack_rows)
+                            stack_rows=self._stack_rows,
+                            field=self._field)
 
-    # ------------------------------------------------------------------
-    # properties
-    # ------------------------------------------------------------------
-
-    @property
-    def nrows(self):
-        return self._m.rows
+    # ---- properties ------------------------------------------------
 
     @property
-    def ncols(self):
-        return self._m.cols
-
+    def nrows(self):  return self._m.rows
     @property
-    def shape(self):
-        return (self._m.rows, self._m.cols)
+    def ncols(self):  return self._m.cols
+    @property
+    def shape(self):  return (self._m.rows, self._m.cols)
+    @property
+    def field(self):  return self._field
 
-    # ------------------------------------------------------------------
-    # 1-based indexing — A[i, j] for both read and write
-    # ------------------------------------------------------------------
+    # ---- 1-based indexing -----------------------------------------
 
     def __getitem__(self, key):
         if isinstance(key, tuple):
@@ -112,55 +112,45 @@ class Matrix:
             self._m[key - 1] = _exact(value)
 
     def set(self, i, j, value):
-        """Explicit setter, equivalent to A[i, j] = value (kept for clarity)."""
         self._m[i - 1, j - 1] = _exact(value)
 
     def row(self, i):
-        return Matrix._wrap(self._m[i - 1, :])
+        return Matrix._wrap(self._m[i - 1, :], field=self._field)
 
     def col(self, j):
-        return Matrix._wrap(self._m[:, j - 1])
+        return Matrix._wrap(self._m[:, j - 1], field=self._field)
 
     def submatrix(self, rows, cols):
-        """Submatrix on the given 1-based inclusive index ranges.
+        """Submatrix on the given 1-based inclusive index ranges."""
 
-        rows, cols: iterables of 1-based row/col indices, or (start, stop)
-        with inclusive stop, or a single int.
-        """
-
-        def idx(seq,mmax):
+        def idx(seq, mmax):
             if isinstance(seq, int):
-                seq = seq-1
+                seq = seq - 1
                 if seq in range(mmax):
                     return [seq]
                 raise ValueError("index out of range")
             if isinstance(seq, tuple) and len(seq) == 2:
                 a, b = seq
                 if a in range(mmax) and b in range(mmax + 1):
-                    return list(range(a-1, b))
+                    return list(range(a - 1, b))
                 raise ValueError("index out of range")
-
             ret = []
             for k in seq:
-                if k-1 in range(mmax):
-                    ret.append(k-1)
+                if k - 1 in range(mmax):
+                    ret.append(k - 1)
                 else:
                     raise ValueError("index out of range")
             return ret
-                    
+
         rs = idx(rows, self.nrows)
         cs = idx(cols, self.ncols)
+        return Matrix._wrap(self._m.extract(rs, cs), field=self._field)
 
-        return Matrix._wrap(self._m.extract(rs, cs))
-
-    # ------------------------------------------------------------------
-    # augment / stack
-    # ------------------------------------------------------------------
+    # ---- augment / stack ------------------------------------------
 
     def augment(self, other):
-        """Return [self | other], recording the vertical separator."""
         if not isinstance(other, Matrix):
-            other = Matrix(other)
+            other = Matrix(other, field=self._field)
         if self.nrows != other.nrows:
             raise ValueError("augment: row counts differ")
         result = self._m.row_join(other._m)
@@ -168,12 +158,12 @@ class Matrix:
                + [self.ncols + k for k in other._aug_cols]
                + [self.ncols])
         return Matrix._wrap(result, aug_cols=sorted(set(aug)),
-                            stack_rows=self._stack_rows)
+                            stack_rows=self._stack_rows,
+                            field=self._field)
 
     def stack(self, other):
-        """Return [[self],[other]], recording the horizontal separator."""
         if not isinstance(other, Matrix):
-            other = Matrix(other)
+            other = Matrix(other, field=self._field)
         if self.ncols != other.ncols:
             raise ValueError("stack: column counts differ")
         result = self._m.col_join(other._m)
@@ -181,11 +171,10 @@ class Matrix:
                + [self.nrows + k for k in other._stack_rows]
                + [self.nrows])
         return Matrix._wrap(result, stack_rows=sorted(set(stk)),
-                            aug_cols=self._aug_cols)
+                            aug_cols=self._aug_cols,
+                            field=self._field)
 
-    # ------------------------------------------------------------------
-    # arithmetic
-    # ------------------------------------------------------------------
+    # ---- arithmetic -----------------------------------------------
 
     def _coerce(self, other):
         if isinstance(other, Matrix):
@@ -193,35 +182,31 @@ class Matrix:
         return _exact(other)
 
     def __add__(self, other):
-        return Matrix._wrap(self._m + self._coerce(other))
-
+        return Matrix._wrap(self._m + self._coerce(other), field=self._field)
     __radd__ = __add__
 
     def __sub__(self, other):
-        return Matrix._wrap(self._m - self._coerce(other))
+        return Matrix._wrap(self._m - self._coerce(other), field=self._field)
 
     def __rsub__(self, other):
-        return Matrix._wrap(_exact(other) - self._m)
+        return Matrix._wrap(_exact(other) - self._m, field=self._field)
 
     def __mul__(self, other):
-        return Matrix._wrap(self._m * self._coerce(other))
+        return Matrix._wrap(self._m * self._coerce(other), field=self._field)
 
     def __rmul__(self, other):
-        return Matrix._wrap(_exact(other) * self._m)
+        return Matrix._wrap(_exact(other) * self._m, field=self._field)
 
     def __matmul__(self, other):
-        return Matrix._wrap(self._m * self._coerce(other))
+        return Matrix._wrap(self._m * self._coerce(other), field=self._field)
 
     def __pow__(self, n):
         if n == -1:
             return self.inv()
-        return Matrix._wrap(self._m ** n)
-
-    def __pow__(self, n):
-        return Matrix._wrap(self._m ** n)
+        return Matrix._wrap(self._m ** n, field=self._field)
 
     def __neg__(self):
-        return Matrix._wrap(-self._m)
+        return Matrix._wrap(-self._m, field=self._field)
 
     def __eq__(self, other):
         if isinstance(other, Matrix):
@@ -231,9 +216,7 @@ class Matrix:
     def __hash__(self):
         return hash(self._m)
 
-    # ------------------------------------------------------------------
-    # determinant-hypothesis check for inv/rref
-    # ------------------------------------------------------------------
+    # ---- inverse / echelon ---------------------------------------
 
     def _check_nonsingular(self, op: str):
         if self.nrows != self.ncols:
@@ -249,17 +232,14 @@ class Matrix:
                 UserWarning, stacklevel=3,
             )
 
-    # ------------------------------------------------------------------
-    # linear algebra
-    # ------------------------------------------------------------------
-
     def T(self):
         """Transpose.  A stacked matrix becomes augmented and vice versa."""
         return Matrix._wrap(
             self._m.T,
-            aug_cols=self._stack_rows,     # rows become columns
-            stack_rows=self._aug_cols,     # columns become rows
-    )
+            aug_cols=self._stack_rows,
+            stack_rows=self._aug_cols,
+            field=self._field,
+        )
 
     transpose = T
 
@@ -268,16 +248,9 @@ class Matrix:
 
     def inv(self):
         self._check_nonsingular("inv")
-        return Matrix._wrap(self._m.inv())
-
-    # add inside class Matrix, near T() and friends
+        return Matrix._wrap(self._m.inv(), field=self._field)
 
     def transvection(self, i, j, c):
-        """In place: R_i += c * R_j.  Returns self.
-
-        i != j required; c may be zero (no-op) but is normally nonzero.
-        Only rows are affected.
-        """
         if i == j:
             raise ValueError("transvection: need i != j")
         c = _exact(c)
@@ -286,7 +259,6 @@ class Matrix:
         return self
 
     def swap(self, i, j):
-        """In place: exchange rows i and j.  Returns self."""
         if i == j:
             return self
         for k in range(1, self.ncols + 1):
@@ -294,7 +266,6 @@ class Matrix:
         return self
 
     def dilatation(self, i, lam):
-        """In place: R_i *= lam.  Returns self.  lam must be nonzero."""
         lam = _exact(lam)
         if lam == 0:
             raise ValueError("dilatation: lam must be nonzero")
@@ -303,11 +274,6 @@ class Matrix:
         return self
 
     def rref(self):
-        """Reduced row echelon form.  Returns (R, pivots) with 1-based pivots.
-
-        For a square matrix, emits the same det-hypothesis warning as inv.
-        Display flags (_aug_cols, _stack_rows) are preserved on R.
-        """
         if self.nrows == self.ncols:
             d = self._m.det()
             if d == 0:
@@ -321,59 +287,70 @@ class Matrix:
                 )
         R, pivots = self._m.rref()
         return (Matrix._wrap(R,
-                            aug_cols=self._aug_cols,
-                            stack_rows=self._stack_rows),
+                             aug_cols=self._aug_cols,
+                             stack_rows=self._stack_rows,
+                             field=self._field),
                 [p + 1 for p in pivots])
 
     def echelon_form(self):
-        """Row echelon form.  Returns (E, pivots) with 1-based pivots.
-
-        Note: SymPy does not expose the number of row swaps used; if you
-        need sign(det) = (-1)**swaps, obtain it separately (phase 2).
-        Display flags (_aug_cols, _stack_rows) are preserved on E.
-        """
         E, pivots = self._m.echelon_form(with_pivots=True)
         return (Matrix._wrap(E,
-                            aug_cols=self._aug_cols,
-                            stack_rows=self._stack_rows),
+                             aug_cols=self._aug_cols,
+                             stack_rows=self._stack_rows,
+                             field=self._field),
                 [p + 1 for p in pivots])
 
     def rank(self):
         return self._m.rank()
 
     def nullspace(self):
-        return [Matrix._wrap(v) for v in self._m.nullspace()]
+        return [Matrix._wrap(v, field=self._field) for v in self._m.nullspace()]
+
+    # ---- identity / zero / elementary ----------------------------
 
     @classmethod
     def identity(cls, n):
-        """The n x n identity matrix."""
-        return cls._wrap(SympyMatrix.eye(n))
+        from field import QQ
+        return cls._wrap(SympyMatrix.eye(n), field=QQ)
 
     @classmethod
     def zero(cls, nrows, ncols=None):
-        """The nrows x ncols zero matrix; square if ncols is omitted."""
+        from field import QQ
         if ncols is None:
             ncols = nrows
-        return cls._wrap(SympyMatrix.zeros(nrows, ncols))
+        return cls._wrap(SympyMatrix.zeros(nrows, ncols), field=QQ)
 
-    # ------------------------------------------------------------------
-    # Characteristic polynomial
-    # ------------------------------------------------------------------
+    @classmethod
+    def elementary(cls, i, j, shape):
+        """The elementary matrix E_{i,j} of M_{m x n}: 1 at (i, j), 0 elsewhere.
+
+        ``shape`` is a pair (m, n).
+        """
+        from field import QQ
+        m, n = shape
+        if not (1 <= i <= m and 1 <= j <= n):
+            raise IndexError(
+                f"elementary({i}, {j}, {(m, n)}): position out of range "
+                f"for {m}x{n}"
+            )
+        M = SympyMatrix.zeros(m, n)
+        M[i - 1, j - 1] = 1
+        return cls._wrap(M, field=QQ)
+
+    # ---- acteristic polynomial / spectrum --------------------
 
     def charpoly(self, field=None):
-        """The characteristic polynomial det(xI - A), as a Polynomial over
-        ``field`` (default QQ)."""
         from field import QQ
         from polynomial import Scalar, Polynomial
         if field is None:
             field = QQ
         x = Symbol("x")
-        sym_poly = self._m.charpoly(x)          # sympy PurePoly
-        coeffs_expr = sym_poly.all_coeffs()     # descending
-        return Polynomial([Scalar(c, field) for c in reversed(coeffs_expr)], field)
+        sym_poly = self._m.charpoly(x)
+        coeffs_expr = sym_poly.all_coeffs()
+        return Polynomial([Scalar(c, field) for c in reversed(coeffs_expr)],
+                          field)
 
     def is_sqf_charpoly(self):
-        """True iff charpoly has no repeated roots over the algebraic closure."""
         return self.charpoly().to_sympy_poly().is_sqf
 
     def spectre(self, field=None):
@@ -393,11 +370,10 @@ class Matrix:
                 out.append((lam, mult))
         return out
 
-    # ------------------------------------------------------------------
-    # LaTeX
-    # ------------------------------------------------------------------
+    # ---- LaTeX ----------------------------------------------------
 
     def _repr_latex_(self):
+        from polynomial import Scalar
         BS = chr(92)
         ROWSEP = BS + BS
         HL = BS + "hline"
@@ -405,16 +381,16 @@ class Matrix:
         aug, stk = set(self._aug_cols), set(self._stack_rows)
 
         colspec = "".join("r" + ("|" if j in aug else "")
-                        for j in range(1, n + 1))
+                          for j in range(1, n + 1))
 
         def cell(expr):
-            s = latex(expr)
+            s = Scalar(expr, self._field)._latex_inner()
             return "{" + s + "}" if s.startswith("-") else s
 
         units = []
         for i in range(1, m + 1):
             content = " & ".join(cell(self._m[i - 1, j - 1])
-                                for j in range(1, n + 1))
+                                 for j in range(1, n + 1))
             prefix = (HL + "\n") if (i > 1 and (i - 1) in stk) else ""
             units.append(prefix + " " + content)
 
@@ -424,13 +400,8 @@ class Matrix:
                 + body + "\n" + BS + "end{array}" + BS + "right]$")
 
     def display(self):
-        """
-        LaTeX display of a Matrix object in a Jupyter notebook. The method is automatically invoked if (the `Python` variable containing) the 
-        object is the last line of a code cell, otherwise it needs to be invoked it explicitely. 
-        """
         s = self._repr_latex_()
         if _HAVE_IPYTHON:
             _display(Latex(s))
         else:
             print(s)
-

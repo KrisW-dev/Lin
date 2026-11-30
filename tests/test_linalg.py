@@ -1,9 +1,15 @@
 # test_linalg.py  — stdlib only, no pytest
-import sys
+import sys, os
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                "..", "codebase"))
 from contextlib import contextmanager
 from sympy import Rational, Symbol
 from matrix import Matrix
 from linalg import VectorSpace, Vector, LinearMap
+
+import sympy as sp
+from field import QQ, AlgebraicField
+from polynomial import Scalar
 
 
 @contextmanager
@@ -304,6 +310,65 @@ def test_latex_linear_map_is_wrapped_and_safe():
         stripped = line.strip()
         assert not (stripped and stripped.startswith("-")), \
             f"row begins with '-': {stripped!r}"
+
+
+def test_vector_space_field_defaults_to_qq():
+    V = VectorSpace(3)
+    assert V.field is QQ
+
+
+def test_vector_space_field_explicit_and_dual():
+    x = sp.Symbol("x")
+    K = AlgebraicField(x**2 - 2)
+    V = VectorSpace(2, field=K)
+    assert V.field is K
+    assert V.dual().field is K
+
+
+def test_vector_coords_are_scalars():
+    V = VectorSpace(2)
+    v = Vector((1, 2), V)
+    assert all(isinstance(c, Scalar) for c in v.coords)
+    assert v.coords[0].field == QQ
+
+
+def test_vector_coords_in_algebraic_field():
+    x = sp.Symbol("x")
+    K = AlgebraicField(x**2 - 2)
+    V = VectorSpace(2, field=K)
+    alpha = Scalar(K.generator, K)
+    v = Vector((alpha, 1), V)
+    assert v.coords[0].field is K
+    assert v.coords[1].field is K
+
+
+def test_vector_display_algebraic_uses_alias():
+    x = sp.Symbol("x")
+    K = AlgebraicField(x**2 - 2)
+    V = VectorSpace(2, field=K)
+    alpha = Scalar(K.generator, K)
+    v = Vector((alpha, 1), V)
+    tex = v._repr_latex_()
+    assert "\\alpha" in tex
+    assert "CRootOf" not in tex
+
+
+def test_matrix_display_algebraic_uses_alias():
+    x = sp.Symbol("x")
+    K = AlgebraicField(x**2 - 2)
+    alpha = Scalar(K.generator, K)
+    M = Matrix([[alpha, 1], [1, 0]], field=K)
+    tex = M._repr_latex_()
+    assert "\\alpha" in tex
+    assert "CRootOf" not in tex
+
+
+def test_vector_from_to_column_matrix_roundtrip():
+    V = VectorSpace(3)
+    v = Vector((4, 5, 6), V)
+    A = v.as_column_matrix()
+    assert A.shape == (3, 1)
+    assert Vector.from_column_matrix(A, V) == v
 
 
 # ----------------------------------------------------------------------

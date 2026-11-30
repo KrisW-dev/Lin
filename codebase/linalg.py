@@ -30,22 +30,26 @@ def _default_names(n):
 
 class VectorSpace:
     """$\\mathbb{Q}^n$, with an implementation marker ``is_dual``
-    (column vectors vs linear forms)."""
+    (column vectors vs linear forms) and a coefficient ``field``
+    (default QQ; provision for future ring/module generalisation)."""
 
-    def __init__(self, n, is_dual=False):
+    def __init__(self, n, is_dual=False, field=None):
+        from field import QQ
         self.dim = n
         self.is_dual = is_dual
+        self.field = field if field is not None else QQ
 
     def dual(self):
         """A *fresh* :class:`VectorSpace` isomorphic to ``self``, tag flipped.
 
         $E$ and $E^{\\ast}$ are isomorphic but not identical.
         """
-        return VectorSpace(self.dim, is_dual=not self.is_dual)
+        return VectorSpace(self.dim, is_dual=not self.is_dual,
+                           field=self.field)
 
     def canonical_basis(self):
         if self.is_dual:
-            Q1 = VectorSpace(1)
+            Q1 = VectorSpace(1, field=self.field)
             base = self.dual()
             return [LinearMap(f"e^{i+1}",
                               [[1 if i == j else 0 for j in range(self.dim)]],
@@ -86,9 +90,9 @@ class VectorSpace:
         if self.is_dual:
             rows = [[v.matrix()[1, j] for j in range(1, self.dim + 1)]
                     for v in vectors]
-            return Matrix(rows)
+            return Matrix(rows, field=self.field)
         cols = [list(v.canonical_coords()) for v in vectors]
-        return Matrix(cols).T()
+        return Matrix(cols, field=self.field).T()
 
     def is_basis(self, vectors):
         """True iff ``vectors`` is a basis of this space.
@@ -122,32 +126,35 @@ class VectorSpace:
         M1 = self.coordinates_matrix(B1)
         M2 = self.coordinates_matrix(B2)
         if self.is_dual:
-            # M_i has forms as rows; the primary transition is M1.T()^{-1} * M2.T()
             P_primary = M1.T().inv() * M2.T()
             return P_primary.T()
         return M1.inv() * M2
 
     def __eq__(self, other):
         return (isinstance(other, VectorSpace)
-                and self.dim == other.dim and self.is_dual == other.is_dual)
+                and self.dim == other.dim
+                and self.is_dual == other.is_dual
+                and self.field == other.field)
 
     def __hash__(self):
-        return hash((self.dim, self.is_dual))
+        return hash((self.dim, self.is_dual, self.field))
 
     def __repr__(self):
         tag = ", is_dual=True" if self.is_dual else ""
-        return f"VectorSpace({self.dim}{tag})"
+        return f"VectorSpace({self.dim}{tag}, field={self.field!r})"
 
     def _repr_latex_(self):
         star = "\\ast" if self.is_dual else ""
         return f"$\\mathbb{{Q}}^{{{self.dim}{star}}}$"
+
 
 # ---------------------------------------------------------------------------
 # Vector
 # ---------------------------------------------------------------------------
 
 class Vector:
-    """An element of $\\mathbb{Q}^n$, with coordinates w.r.t. a specified basis.
+    """An element of $\\mathbb{Q}^n$, with coordinates w.r.t. a specified
+    basis.  Coordinates are Scalars over ``space.field``.
 
         Vector((1, 2), V)                  # coords in canonical basis
         Vector((1, 2), V, basis=[...])     # coords in that basis
@@ -158,13 +165,18 @@ class Vector:
     """
 
     def __init__(self, coords, space, basis=None, _basis_known=False):
+        from polynomial import Scalar
         if space.is_dual:
             raise ValueError("use a linear form (LinearMap to Q) "
                              "for a dual space, not a Vector")
         self.space = space
-        self.coords = tuple(sp.Rational(c) for c in coords)
+        self.coords = tuple(
+            c if isinstance(c, Scalar) else Scalar(c, space.field)
+            for c in coords
+        )
         if len(self.coords) != space.dim:
-            raise ValueError(f"expected {space.dim} coords, got {len(self.coords)}")
+            raise ValueError(
+                f"expected {space.dim} coords, got {len(self.coords)}")
         if basis is not None:
             self.basis = basis
         elif _basis_known:
@@ -175,25 +187,26 @@ class Vector:
             raise ValueError("basis is not a basis of this space")
 
     def canonical_coords(self):
+        from polynomial import Scalar
         basis = self.basis if self.basis is not None else self.space.canonical_basis()
-        P = Matrix([list(b.coords) for b in basis]).T()
-        v = Matrix([[c] for c in self.coords])
+        P = Matrix([list(b.coords) for b in basis], field=self.space.field).T()
+        v = Matrix([[c] for c in self.coords], field=self.space.field)
         result = P * v                   # n x 1 Matrix
-        return tuple(result[i, 1] for i in range(1, result.nrows + 1))
+        return tuple(Scalar(result[i, 1], self.space.field)
+                     for i in range(1, result.nrows + 1))
 
     def in_basis(self, new_basis):
-        """The same vector, with coordinates w.r.t. ``new_basis``.
-
-        General change of basis; the canonical basis is the case
-        ``new_basis = space.canonical_basis()``.
-        """
+        from polynomial import Scalar
         if not self.space.is_basis(new_basis):
             raise ValueError("new_basis is not a basis")
-        P_self = Matrix([list(b.coords) for b in self.basis]).T()
-        P_new  = Matrix([list(b.coords) for b in new_basis]).T()
-        v = Matrix([[c] for c in self.coords])
+        P_self = Matrix([list(b.coords) for b in self.basis],
+                        field=self.space.field).T()
+        P_new = Matrix([list(b.coords) for b in new_basis],
+                       field=self.space.field).T()
+        v = Matrix([[c] for c in self.coords], field=self.space.field)
         result = P_new.inv() * P_self * v
-        new_coords = tuple(result[i, 1] for i in range(1, result.nrows + 1))
+        new_coords = tuple(Scalar(result[i, 1], self.space.field)
+                           for i in range(1, result.nrows + 1))
         return Vector(new_coords, self.space, basis=new_basis)
 
     def to_canonical(self):
@@ -206,24 +219,49 @@ class Vector:
         ``matrix()`` is $v^\\top \\in \\mathbb{Q}^{1 \\times n}$ (a matrix
         $1 \\times n$); displayed as a starred column.
         """
-        Q1 = VectorSpace(1)
-        name = f"{sp.latex(sp.Matrix(self.coords))}^{{\\ast}}"
-        return LinearMap(name, [list(self.canonical_coords())],
+        Q1 = VectorSpace(1, field=self.space.field)
+        name = f"{sp.latex(sp.Matrix([c._sympy for c in self.coords]))}^{{\\ast}}"
+        return LinearMap(name,
+                         [list(c._sympy for c in self.canonical_coords())],
                          self.space, Q1)
 
+    @classmethod
+    def from_column_matrix(cls, A, space, basis=None):
+        """Build a Vector from an n x 1 Matrix (a column vector).
+
+        The entries become the coordinates in ``basis`` (or the canonical
+        basis if ``basis`` is None).
+        """
+        if A.ncols != 1:
+            raise ValueError(
+                f"from_column_matrix: expected an n x 1 matrix, "
+                f"got {A.nrows} x {A.ncols}")
+        if A.nrows != space.dim:
+            raise ValueError(
+                f"from_column_matrix: {A.nrows} rows, but space has dim "
+                f"{space.dim}")
+        coords = tuple(A[i, 1] for i in range(1, A.nrows + 1))
+        return cls(coords, space, basis=basis)
+
+    def as_column_matrix(self):
+        """This Vector's coordinates, as an n x 1 Matrix over space.field."""
+        return Matrix([[c] for c in self.coords], field=self.space.field)
+
     def __eq__(self, other):
-        return (isinstance(other, Vector) and self.space == other.space
+        return (isinstance(other, Vector)
+                and self.space == other.space
                 and self.canonical_coords() == other.canonical_coords())
 
     def __hash__(self):
-        return hash((self.space.dim, self.space.is_dual,
-                     tuple(sp.Rational(c) for c in self.canonical_coords())))
+        return hash((self.space.dim, self.space.is_dual, self.space.field,
+                     tuple(self.canonical_coords())))
 
     def __repr__(self):
         return f"Vector({self.coords}, {self.space!r})"
 
     def _repr_latex_(self):
-        return Matrix([[c] for c in self.coords])._repr_latex_()
+        return self.as_column_matrix()._repr_latex_()
+
 
 # ---------------------------------------------------------------------------
 # LinearMap
@@ -270,11 +308,11 @@ class LinearMap:
                     f"expected {codomain.dim}")
             rows = [[pieces[k].get(i, 0) for i in range(domain.dim)]
                     for k in range(codomain.dim)]
-            M = Matrix(rows)
+            M = Matrix(rows, field=domain.field)
         else:
             self.names = list(names) if names is not None else _default_names(names_dim)
             M = matrix_or_text if isinstance(matrix_or_text, Matrix) \
-                else Matrix(matrix_or_text)
+                else Matrix(matrix_or_text, field=domain.field)
 
         if M.shape != shape:
             raise ValueError(f"matrix shape {M.shape} incompatible with "
@@ -301,15 +339,19 @@ class LinearMap:
             raise TypeError(f"{self._name}.apply expected {kind}; "
                             f"got {type(arg).__name__}")
         if self.domain.is_dual:
-            new_matrix = arg.matrix() * self._matrix
+            # self : W* -> V*, stored M : V -> W  (m x n)
+            # arg  : W  -> Q, matrix 1 x m
+            new_matrix = arg.matrix() * self._matrix         # 1 x n, = arg o T
             return LinearMap(f"{arg._name} \\circ {self._name}",
-                            new_matrix, self.codomain.dual(), VectorSpace(1))
-        prod = self.matrix() * Matrix([[c] for c in arg.canonical_coords()])
+                             new_matrix, self.codomain.dual(),
+                             VectorSpace(1, field=self.codomain.field))
+        prod = self.matrix() * Matrix([[c] for c in arg.canonical_coords()],
+                                      field=self.codomain.field)
         # Q^1 ≅ Q: a 1-dimensional vector is its single coordinate, a scalar
         if self.codomain.dim == 1 and not self.codomain.is_dual:
             return prod[1, 1]
         return Vector(tuple(prod[i, 1] for i in range(1, prod.nrows + 1)),
-                    self.codomain)
+                      self.codomain)
 
     def compose(self, other):
         """``self ∘ other``, for ``other: U → self.domain``.
@@ -333,10 +375,10 @@ class LinearMap:
         """Return the dual map.  Involution: ``T.dual().dual()`` is ``T``
         up to naming."""
         return LinearMap(f"{self._name}^{{\\ast}}",
-                        self._matrix,          # same stored matrix
-                        self.codomain.dual(),
-                        self.domain.dual(),
-                        _stored_is_primary=not self._stored_is_primary)
+                         self._matrix,          # same stored matrix
+                         self.codomain.dual(),
+                         self.domain.dual(),
+                         _stored_is_primary=not self._stored_is_primary)
 
     def _repr_latex_(self):
         if self._stored_is_primary:
@@ -345,9 +387,9 @@ class LinearMap:
                 codstr = "\\mathbb{Q}"
             else:
                 codstr = self.codomain._repr_latex_().strip("$")
-            # column of the display symbols, as a raw sympy Matrix for sp.latex
-            largs_m = sp.Matrix(self.names)
-            image_m = self.matrix()._m * largs_m       # reach into ._m for sp.latex
+            largs_m = sp.Matrix([n._sympy if hasattr(n, "_sympy") else n
+                                 for n in self.names])
+            image_m = self.matrix()._m * largs_m
             largs   = sp.latex(largs_m)
             image   = sp.latex(image_m)
         else:
@@ -359,7 +401,6 @@ class LinearMap:
             image   = sp.latex(self.matrix()._m * w_col_m) + "^{\\ast}"
         opening = "\\begin{array}{rccl}"
         closing = "\\end{array}"
-        # $...$-wrapped, with each row prefixed by a space (Markdown-safe)
         return ("$"
                 + opening
                 + f" {self._name} : &{domstr} & \\longrightarrow & {codstr} "

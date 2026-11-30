@@ -1,9 +1,12 @@
 # test_matrix.py  — stdlib only, no pytest required
-import sys
+
+import sys, os
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                "..", "codebase"))
 import warnings
 from contextlib import contextmanager
 from sympy import Integer, Rational, symbols
-from matrix import Matrix
+from matrix import Matrix, E
 
 
 # ----------------------------------------------------------------------
@@ -314,6 +317,31 @@ def test_arithmetic_drops_flags():
     assert N._aug_cols == []
     assert N._stack_rows == []
 
+
+def test_elementary_matrix():
+    E12 = Matrix.elementary(1, 2, (2, 3))
+    assert E12 == Matrix([[0, 1, 0], [0, 0, 0]])
+
+    E33 = Matrix.elementary(3, 3, (3, 3))
+    assert E33[3, 3] == 1
+    assert E33[1, 1] == 0
+
+    # canonical basis of M_2x2 sums to the all-ones matrix
+    basis = [Matrix.elementary(i, j, (2, 2))
+             for i in (1, 2) for j in (1, 2)]
+    total = basis[0] + basis[1] + basis[2] + basis[3]
+    assert total == Matrix([[1, 1], [1, 1]])
+
+    # out of range
+    with raises(IndexError):
+        Matrix.elementary(3, 1, (2, 2))
+    with raises(IndexError):
+        Matrix.elementary(1, 4, (2, 3))
+
+
+def test_e_wrapper():
+    assert E(1, 2, (2, 3)) == Matrix.elementary(1, 2, (2, 3))
+    
 # ----------------------------------------------------------------------
 # minimal runner
 # ----------------------------------------------------------------------
