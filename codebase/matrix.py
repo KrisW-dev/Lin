@@ -306,6 +306,62 @@ class Matrix:
     def nullspace(self):
         return [Matrix._wrap(v, field=self._field) for v in self._m.nullspace()]
 
+    # def _eigenspace(self, lam):
+    #     """Basis of ker(A - lam I) over lam.field, as a list of Vectors
+    #     whose coords are Scalars over lam.field.
+
+    #     Uses DomainMatrix for the elimination, so the arithmetic is done
+    #     in lam.field.sympy_domain (e.g. an AlgebraicField for irrational
+    #     eigenvalues).
+    #     """
+    #     from sympy.polys.matrices import DomainMatrix
+    #     from linalg import Vector, VectorSpace
+    #     from polynomial import Scalar
+
+    #     dom = lam.field.sympy_domain
+    #     n = self.nrows
+    #     M = DomainMatrix.from_Matrix(self._m).convert_to(dom)
+    #     lam_dom = dom.from_sympy(lam._sympy)
+    #     I_dom = DomainMatrix.eye(n, dom)
+    #     # A - lam I in the domain
+    #     shifted = M - I_dom.scalarmul(lam_dom)
+
+    #     ns = shifted.nullspace()          # DomainMatrix, n x k
+    #     ns_sympy = ns.to_Matrix()         # back to a SymPy Matrix
+
+    #     V = VectorSpace(n, field=lam.field)
+    #     basis = []
+    #     for j in range(ns_sympy.cols):
+    #         coords = tuple(Scalar(ns_sympy[i, j], lam.field)
+    #                     for i in range(ns_sympy.rows))
+    #         basis.append(Vector(coords, V))
+    #     return basis
+
+    def _eigenspace(self, lam):
+        """Basis of ker(A - lam I) over lam.field, as a list of Vectors
+        whose coords are Scalars over lam.field.
+
+        Implementation: coerce the shifted matrix into lam.field and use
+        Matrix.rref() to solve.  SymPy's rref() is stable across versions
+        and handles AlgebraicField entries correctly.  (DomainMatrix.nullspace()
+        is faster on large matrices but its return shape varies by version,
+        so we avoid it here.)
+        """
+        from linalg import Vector, VectorSpace
+        from polynomial import Scalar
+        import sympy as sp
+
+        dom = lam.field.sympy_domain
+        n = self.nrows
+        shifted = sp.Matrix(self._m) - lam._sympy * sp.eye(n)
+        # coerce each entry into the field
+        shifted = sp.Matrix(n, n, lambda i, j:
+                            dom.to_sympy(dom.from_sympy(shifted[i, j])))
+        ns = shifted.nullspace()
+        V = VectorSpace(n, field=lam.field)
+        return [Vector(tuple(Scalar(v[i], lam.field) for i in range(n)), V)
+                for v in ns]
+
     # ---- identity / zero / elementary ----------------------------
 
     @classmethod
@@ -368,6 +424,34 @@ class Matrix:
                 K = AlgebraicField(f_poly.to_sympy_poly(), alias="\\alpha")
                 lam = Scalar(K.generator, K)
                 out.append((lam, mult))
+        return out
+
+    def eigenvects(self, field=None):
+        """List of (eigenvalue: Scalar, algebraic_multiplicity, [eigenvectors]).
+
+        For each irreducible factor of charpoly over ``field``:
+        - degree 1: eigenvalue in ``field``, eigenspace computed over ``field``.
+        - degree > 1: eigenvalue is the generator of QQ(alpha), eigenspace
+        computed over QQ(alpha).  The other conjugate roots live in the
+        splitting field and are not computed (Level 1½ policy: one extension
+        per factor, no recursion into splitting fields).
+        """
+        from field import QQ, AlgebraicField
+        from polynomial import Scalar
+        if field is None:
+            field = QQ
+        out = []
+        n_irr = 0
+        for f_poly, mult in self.charpoly(field).factor():
+            if f_poly.degree == 1:
+                lam = -(f_poly[0] / f_poly[1])
+            else:
+                n_irr += 1
+                alias = "\\alpha" if n_irr == 1 else f"\\alpha_{n_irr}"
+                K = AlgebraicField(f_poly.to_sympy_poly(), alias=alias)
+                lam = Scalar(K.generator, K)
+            evecs = self._eigenspace(lam)
+            out.append((lam, mult, evecs))
         return out
 
     # ---- LaTeX ----------------------------------------------------
