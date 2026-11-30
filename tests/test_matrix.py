@@ -275,25 +275,6 @@ def test_symbolic_entries_allowed():
 # Stacking/augementation
 # -----------------------------------------------------------------------
 
-# def test_echelon_form_preserves_augmented_flag():
-#     A = Matrix([[1, 2], [3, 4]])
-#     b = Matrix([[5], [6]])
-#     M = A.augment(b)                       # _aug_cols = [2]
-#     E, pivots = M.echelon_form()
-#     assert E._aug_cols == [2]
-#     assert E._stack_rows == []
-#     assert pivots == [1, 2]
-
-
-# def test_rref_preserves_augmented_flag():
-#     A = Matrix([[1, 2], [3, 4]])
-#     b = Matrix([[5], [6]])
-#     M = A.augment(b)
-#     R, pivots = M.rref()
-#     assert R._aug_cols == [2]
-#     assert R._stack_rows == []
-#     assert pivots == [1, 2]
-
 def test_echelon_form_preserves_augmented_flag():
     A = Matrix([[1, 2], [3, 4]])
     b = Matrix([[5], [6]])
@@ -312,19 +293,6 @@ def test_rref_preserves_augmented_flag():
     assert R._aug_cols == [2]
     assert R._stack_rows == []
     assert pivots == [1, 2]
-
-
-# def test_arithmetic_drops_flags():
-#     A = Matrix([[1, 2], [3, 4]])
-#     b = Matrix([[5], [6]])
-#     M = A.augment(b)
-#     for result in (M + M, M * M.T() if False else M, M - M, 2 * M):
-#         assert result._aug_cols == []
-#         assert result._stack_rows == []
-
-#     Ainv = Matrix([[1, 2], [3, 4]]).inv()
-#     assert Ainv._aug_cols == []
-#     assert Ainv._stack_rows == []
 
 def test_arithmetic_drops_flags():
     A = Matrix([[1, 2], [3, 4]])
@@ -345,7 +313,6 @@ def test_arithmetic_drops_flags():
     N = A.augment(b) * Matrix.identity(3)   # 2x3 * 3x3 -> 2x3
     assert N._aug_cols == []
     assert N._stack_rows == []
-
 
 # ----------------------------------------------------------------------
 # minimal runner

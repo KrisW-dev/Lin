@@ -1,7 +1,7 @@
 # matrix.py
 from __future__ import annotations
 import warnings
-from sympy import Matrix as SympyMatrix, latex, sympify, Symbol, Poly
+from sympy import Matrix as SympyMatrix, latex, sympify, Symbol, Poly, factor
 
 try:
     from IPython.display import display as _display, Latex
@@ -127,23 +127,31 @@ class Matrix:
         rows, cols: iterables of 1-based row/col indices, or (start, stop)
         with inclusive stop, or a single int.
         """
-        def idx(seq, n):
+
+        def idx(seq,mmax):
             if isinstance(seq, int):
-                return [seq]
+                seq = seq-1
+                if seq in range(mmax):
+                    return [seq]
+                raise ValueError("index out of range")
             if isinstance(seq, tuple) and len(seq) == 2:
                 a, b = seq
-                return list(range(a, b + 1))
-            return list(seq)
+                if a in range(mmax) and b in range(mmax + 1):
+                    return list(range(a-1, b))
+                raise ValueError("index out of range")
 
+            ret = []
+            for k in seq:
+                if k-1 in range(mmax):
+                    ret.append(k-1)
+                else:
+                    raise ValueError("index out of range")
+            return ret
+                    
         rs = idx(rows, self.nrows)
         cs = idx(cols, self.ncols)
-        M = self._m.extract(rs, cs)   # SymPy extract is 0-based
-        # translate 0-based lists to 0-based for SymPy
-        M = self._m[  # build directly with 0-based indices
-            [r - 1 for r in rs],
-            [c - 1 for c in cs],
-        ] if hasattr(self._m, "__getitem__") else M
-        return Matrix._wrap(M)
+
+        return Matrix._wrap(self._m.extract(rs, cs))
 
     # ------------------------------------------------------------------
     # augment / stack
@@ -298,34 +306,6 @@ class Matrix:
         """Reduced row echelon form.  Returns (R, pivots) with 1-based pivots.
 
         For a square matrix, emits the same det-hypothesis warning as inv.
-        """
-        if self.nrows == self.ncols:
-            d = self._m.det()
-            if d == 0:
-                raise ValueError("rref: matrix is singular (det = 0)")
-            if not d.is_number:
-                warnings.warn(
-                    f"rref: det = {d}, not known to be nonzero; pivots are "
-                    f"generic and may collapse for parameter values making "
-                    f"det vanish.",
-                    UserWarning, stacklevel=2,
-                )
-        R, pivots = self._m.rref()
-        return Matrix._wrap(R), [p + 1 for p in pivots]
-
-    def echelon_form(self):
-        """Row echelon form.  Returns (E, pivots) with 1-based pivots.
-
-        Note: SymPy does not expose the number of row swaps used; if you
-        need sign(det) = (-1)**swaps, obtain it separately (phase 2).
-        """
-        E, pivots = self._m.echelon_form(with_pivots=True)
-        return Matrix._wrap(E), [p + 1 for p in pivots]
-
-    def rref(self):
-        """Reduced row echelon form.  Returns (R, pivots) with 1-based pivots.
-
-        For a square matrix, emits the same det-hypothesis warning as inv.
         Display flags (_aug_cols, _stack_rows) are preserved on R.
         """
         if self.nrows == self.ncols:
@@ -344,7 +324,6 @@ class Matrix:
                             aug_cols=self._aug_cols,
                             stack_rows=self._stack_rows),
                 [p + 1 for p in pivots])
-
 
     def echelon_form(self):
         """Row echelon form.  Returns (E, pivots) with 1-based pivots.
@@ -382,37 +361,37 @@ class Matrix:
     # ------------------------------------------------------------------
 
     def charpoly(self, field=None):
-        """The characteristic polynomial det(xI - A), as a SymPy Poly over
-        ``field`` (default ``QQ``)."""
+        """The characteristic polynomial det(xI - A), as a Polynomial over
+        ``field`` (default QQ)."""
         from field import QQ
+        from polynomial import Scalar, Polynomial
         if field is None:
             field = QQ
         x = Symbol("x")
-        poly = self._m.charpoly(x)                      # sympy Matrix.charpoly -> PurePoly
-        return Poly(poly.as_expr(), x, domain=field.sympy_domain)
+        sym_poly = self._m.charpoly(x)          # sympy PurePoly
+        coeffs_expr = sym_poly.all_coeffs()     # descending
+        return Polynomial([Scalar(c, field) for c in reversed(coeffs_expr)], field)
 
     def is_sqf_charpoly(self):
-        """True iff charpoly has no repeated roots over the algebraic closure.
+        """True iff charpoly has no repeated roots over the algebraic closure."""
+        return self.charpoly().to_sympy_poly().is_sqf
 
-        This is the diagonalisability *gate*: over any field containing all
-        eigenvalues, A is diagonalisable iff charpoly is square-free.
-        """
-        f = self.charpoly()
-        return f.is_sqf
-
-    def factor_charpoly(self, field=None):
-        """Factor the characteristic polynomial over ``field`` (default QQ).
-
-        Returns a list of ``(factor_poly, multiplicity)`` pairs, each factor
-        irreducible over ``field``.  The factors are Poly objects whose
-        domain is ``field.sympy_domain``.
-        """
-        from field import QQ
+    def spectre(self, field=None):
+        from field import QQ, AlgebraicField
+        from polynomial import Scalar
         if field is None:
             field = QQ
-        f = self.charpoly(field)
-        _, factors = f.factor_list()
-        return list(factors)
+        factorization = self.charpoly(field).factor()
+        out = []
+        for f_poly, mult in factorization:
+            if f_poly.degree == 1:
+                lam = -(f_poly[0] / f_poly[1])
+                out.append((lam, mult))
+            else:
+                K = AlgebraicField(f_poly.to_sympy_poly(), alias="\\alpha")
+                lam = Scalar(K.generator, K)
+                out.append((lam, mult))
+        return out
 
     # ------------------------------------------------------------------
     # LaTeX
