@@ -92,10 +92,17 @@ class Scalar:
             else:
                 print(s)
 
+def M(deg,fld=None):
+    if fld is None:
+        fld = QQ
+    return Polynomial.monomial(deg,fld)
+
 class Polynomial:
     """A polynomial over a Field, as an ascending list of Scalars."""
 
-    def __init__(self, coeffs, field):
+    def __init__(self, coeffs, field=None):
+        if field is None:
+            field = QQ
         self.field = field
         self._coeffs = [c if isinstance(c, Scalar) else Scalar(c, field)
                         for c in coeffs]
@@ -124,6 +131,14 @@ class Polynomial:
             return self._coeffs[i]
         return Scalar(0, self.field)
     def __iter__(self):    return iter(self._coeffs)
+
+    # ---- monomials
+
+    @classmethod
+    def monomial(cls, deg, fld):
+        coeffs = [0] * deg
+        coeffs.append(1)
+        return Polynomial(coeffs, field=fld)
 
     # ---- arithmetic -----------------------------------------------
 
@@ -212,6 +227,7 @@ class Polynomial:
         expr = sp.Add(*[self._coeffs[i]._sympy * gen**i
                         for i in range(len(self._coeffs))])
         return sp.Poly(expr, gen, domain=self.field.sympy_domain)
+
 
     # ---- display --------------------------------------------------
 

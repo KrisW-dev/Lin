@@ -340,6 +340,12 @@ def test_elementary_matrix():
 
 def test_e_wrapper():
     assert E(1, 2, (2, 3)) == Matrix.elementary(1, 2, (2, 3), QQ)
+
+def test_is_nilpotent():
+    assert Matrix([[0, 1], [0, 0]]).is_nilpotent()
+    assert Matrix([[0, 0], [0, 0]]).is_nilpotent()
+    assert not Matrix([[1, 0], [0, 1]]).is_nilpotent()
+    assert not Matrix([[0, 1], [1, 0]]).is_nilpotent()
     
 # ----------------------------------------------------------------------
 # minimal runner

@@ -102,6 +102,8 @@ class Matrix:
     @property
     def ncols(self):  return self._m.cols
     @property
+    def is_square(self): return self.ncols == self.nrows
+    @property
     def shape(self):  return (self._m.rows, self._m.cols)
     @property
     def field(self):  return self._field
@@ -156,7 +158,7 @@ class Matrix:
         cs = idx(cols, self.ncols)
         return Matrix._wrap(self._m.extract(rs, cs), field=self._field)
 
-    # ---- augment / stack ------------------------------------------
+    # ---- augment / stack / direct sum ------------------------------------------
 
     def augment(self, other):
         if not self.field == other.field:
@@ -239,9 +241,9 @@ class Matrix:
         return hash(self._m)
 
     # ---- inverse / echelon ---------------------------------------
-
+    
     def _check_nonsingular(self, op: str):
-        if self.nrows != self.ncols:
+        if not self.is_square:
             raise ValueError(f"{op}: matrix is not square")
         d = self._m.det()
         if d == 0:
@@ -266,6 +268,8 @@ class Matrix:
     transpose = T
 
     def det(self):
+        if not self.is_square:
+            raise ValueError("det: matrix is not square")
         return self._m.det()
 
     def inv(self):
@@ -390,11 +394,15 @@ class Matrix:
             M[i,i-1] = 1
         return cls._wrap(M, field=fld)
 
-    # ---- acteristic polynomial / spectrum --------------------
+    # ---- charateristic polynomial / spectrum --------------------
 
     def charpoly(self, field=None):
+        if not self.is_square:
+            raise ValueError("charpoly: matrix is not square")
+        
         from field import QQ
         from polynomial import Scalar, Polynomial
+
         if field is None:
             field = QQ
         x = Symbol("x")
@@ -403,7 +411,18 @@ class Matrix:
         return Polynomial([Scalar(c, field) for c in reversed(coeffs_expr)],
                           field)
 
+    def is_nilpotent(self):
+        if not self.is_square:
+            raise ValueError("is_nilpotent: matrix is not square")
+
+        from polynomial import M
+
+        n = self.nrows
+        return self.charpoly() == M(n, self._field)
+
     def is_sqf_charpoly(self):
+        if not self.is_square:
+            raise ValueError("sqf_charpoly: matrix is not square")
         return self.charpoly().to_sympy_poly().is_sqf
 
     def minpoly(self):
@@ -412,6 +431,9 @@ class Matrix:
         Computes the smallest k such that {I, A, A^2, ..., A^k} is linearly
         dependent, then solves for the coefficients.
         """
+        if not self.is_square:
+            raise ValueError("minpoly: matrix is not square")
+        
         from polynomial import Polynomial, Scalar
         from linalg import Vector, VectorSpace
         import sympy as sp
@@ -436,10 +458,12 @@ class Matrix:
         raise RuntimeError("minimal polynomial not found (should be unreachable)")
 
     def spectre(self, field=None):
-        """LaTeX display not implemented, use $\\mathtt{eigenvects}$ for that"""
+        if not self.is_square:
+            raise ValueError("charpoly: matrix is not square")
+        
         from field import QQ, AlgebraicField
         from polynomial import Scalar
-        #from linalg import SpectreResult
+        
         if field is None:
             field = QQ
         factorization = self.charpoly(field).factor()
@@ -464,9 +488,12 @@ class Matrix:
                 splitting field and are not computed (Level 1½ policy: one extension
                 per factor, no recursion into splitting fields).
         """
+        if not self.is_square:
+            raise ValueError("charpoly: matrix is not square")
+        
         from field import QQ, AlgebraicField
         from polynomial import Scalar
-        #from linalg import EigenResult
+       
         if field is None:
             field = QQ
         out = []

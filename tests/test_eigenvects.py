@@ -94,10 +94,10 @@ def test_eigenvects_2022_A():
     geom_mul = {int(lam._sympy): len(evecs) for lam, _, evecs in ev}
     # fill in from the print
     assert geom_mul == {4: 1, 2: 1, 3:2, -1:2}
-    if A.is_sqf_charpoly():
-        print("True")
-    else:
-        print("False")
+    # if A.is_sqf_charpoly():
+    #     print("True")
+    # else:
+    #     print("False")
 
 
 def test_eigenvects_2022_C():
@@ -149,7 +149,7 @@ def test_eigenvects_rotation():
     assert len(evecs) == 1
 
 def test_eigenvects_returns_eigenresult():
-    from linalg import EigenResult
+    from matrix import EigenResult
     A = Matrix([[1, 0], [0, 2]])
     ev = A.eigenvects()
     assert isinstance(ev, EigenResult)
