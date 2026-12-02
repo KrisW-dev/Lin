@@ -47,6 +47,20 @@ class VectorSpace:
         return VectorSpace(self.dim, is_dual=not self.is_dual,
                            field=self.field)
 
+    def iso_class(self):
+        """The canonical representative of the isomorphism class of this space.
+
+        In finite dimension, a vector space is determined up to isomorphism
+        by its dimension over its field.  This method returns the canonical
+        representative ``VectorSpace(dim, field=field)`` (with ``is_dual``
+        forgotten, since ``V`` and ``V*`` are isomorphic).
+
+        The name is short for "canonical representative of the isomorphism
+        class"; strictly the class is what `(dim, field)` names, and this
+        returns a member of it.
+        """
+        return VectorSpace(self.dim, field=self.field)
+
     def canonical_basis(self):
         if self.is_dual:
             Q1 = VectorSpace(1, field=self.field)
@@ -365,6 +379,13 @@ class Subspace:
     def basis(self):
         return list(self._basis)
 
+    def iso_class(self):
+        """
+        A subspace is a subset of some $\\mathbb{Q}^n$, stable under the ops. As a 
+        vector space, it is isomoprhic to $\\mathbb{Q}^d$ with $d$ being self's dimension.
+        """
+        return VectorSpace(self.dim, field=self.ambient.field)
+
     def contains(self, v):
         """True iff v is a linear combination of the basis vectors."""
         if not isinstance(v, Vector) or v.space != self.ambient:
@@ -417,6 +438,12 @@ class Subspace:
 # LinearMap
 # ---------------------------------------------------------------------------
 
+def ker(f):
+    return f.kernel()
+
+def im(f):
+    return f.image()
+
 class LinearMap:
     """A named linear map $\\mathbb{Q}^n \\to \\mathbb{Q}^m$.
 
@@ -435,6 +462,12 @@ class LinearMap:
     def __init__(self, name, matrix_or_text, domain, codomain,
                  dom_basis=None, cod_basis=None,
                  names=None, _stored_is_primary=True):
+
+        if domain.field != codomain.field:
+            raise ValueError(
+                f"LinearMap {name!r}: domain over {domain.field!r}, "
+                f"codomain over {codomain.field!r}")
+    
         self._name = name
         self.domain = domain
         self.codomain = codomain
@@ -530,6 +563,33 @@ class LinearMap:
                          self.domain.dual(),
                          _stored_is_primary=not self._stored_is_primary)
 
+    def kernel(self):
+        ker = self._matrix.nullspace()
+        dom = self.domain
+        basis = [Vector.from_column_matrix(col, dom) for col in ker]
+        return Subspace(dom,basis)
+
+    def image(self):
+        im = self._matrix.columnspace()
+        cod = self.codomain
+        basis = [Vector.from_column_matrix(col, cod) for col in im]
+        return Subspace(cod,basis)
+
+    def __pow__(self, n):
+        V = self.domain
+        if V != self.codomain:
+            raise ValueError("pow: not an endomorphism")
+        if n < 0:
+            raise ValueError("pow: negative powers not supported for now")
+        return LinearMap(f"{self._name}^{n}", self.matrix() ** n, V, V)
+
+    def __add__(self, other):
+        V = self.domain
+        W = self.codomain
+        if V != other.domain or W != other.codomain:
+            raise ValueError("add: not in the same homset")
+        return LinearMap(f"{self._name}+{other._name}",self.matrix() + other.matrix(), V, W)
+
     def _repr_latex_(self):
         if self._stored_is_primary:
             domstr = self.domain._repr_latex_().strip("$")
@@ -537,11 +597,10 @@ class LinearMap:
                 codstr = "\\mathbb{Q}"
             else:
                 codstr = self.codomain._repr_latex_().strip("$")
-            largs_m = sp.Matrix([n._sympy if hasattr(n, "_sympy") else n
-                                 for n in self.names])
-            image_m = self.matrix()._m * largs_m
-            largs   = sp.latex(largs_m)
-            image   = sp.latex(image_m)
+            largs_m = sp.Matrix([n._sympy if hasattr(n, "_sympy") else n for n in self.names]) # column of arguments
+            largs   = sp.latex(largs_m) # just the columns of arguments, so sp.latex does the trick
+            image_m = self.matrix()._m * largs_m # symbolic result, need to do alignment by hand, courtesy of sp.latex...
+            image = "\\left[\\begin{array}{l}" + "\\\\".join([sp.latex(c) for c in image_m]) + "\\end{array}\\right]"
         else:
             m = self.domain.dim                                 # dim W
             domstr = self.domain._repr_latex_().strip("$")      # Q^m\ast
@@ -549,14 +608,10 @@ class LinearMap:
             w_col_m = sp.Matrix(_default_names(m))              # m x 1, W-coords
             largs   = sp.latex(w_col_m) + "^{\\ast}"
             image   = sp.latex(self.matrix()._m * w_col_m) + "^{\\ast}"
-        opening = "\\begin{array}{rccl}"
-        closing = "\\end{array}"
-        return ("$"
-                + opening
+        return ("$\\begin{array}{rccl}"
                 + f" {self._name} : &{domstr} & \\longrightarrow & {codstr} "
                 + "\\\\\n"
                 + f" & {largs} & \\mapsto & {image} "
-                + closing
-                + "$")
+                + "\\end{array}$")
     
     

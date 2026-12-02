@@ -14,7 +14,6 @@ def I(n, fld=None):
     from field import QQ
     return Matrix.identity(n, fld if fld is not None else QQ)
 
-
 def Z(m, n=None, fld=None):
     from field import QQ
     return Matrix.zero(m, n if n is not None else m, fld if fld is not None else QQ)
@@ -196,7 +195,7 @@ class Matrix:
         ground_field = self._field
         m1,n1 = self.shape
         m2,n2 = other.shape
-        return (self.augment(Z(m1,n2,fld=ground_field))).stack(Z(m2,n1,fld=ground_field).augment(other))
+        return (self.augment(Z(m1,n=n2,fld=ground_field))).stack(Z(m2,n=n1,fld=ground_field).augment(other))
 
     # ---- arithmetic -----------------------------------------------
 
@@ -214,9 +213,6 @@ class Matrix:
 
     def __rsub__(self, other):
         return Matrix._wrap(_exact(other) - self._m, field=self._field)
-
-    # def __mul__(self, other):
-    #     return Matrix._wrap(self._m * self._coerce(other), field=self._field)
 
     def __mul__(self, other):
         from linalg import Vector, VectorSpace
@@ -239,9 +235,6 @@ class Matrix:
 
     def __rmul__(self, other):
         return Matrix._wrap(_exact(other) * self._m, field=self._field)
-
-    # def __matmul__(self, other):
-    #     return Matrix._wrap(self._m * self._coerce(other), field=self._field)
 
     def __pow__(self, n):
         if n == -1:
@@ -319,17 +312,6 @@ class Matrix:
         return self
 
     def rref(self):
-        # if self.nrows == self.ncols:
-        #     d = self._m.det()
-        #     if d == 0:
-        #         raise ValueError("rref: matrix is singular (det = 0)")
-        #     if not d.is_number:
-        #         warnings.warn(
-        #             f"rref: det = {d}, not known to be nonzero; pivots are "
-        #             f"generic and may collapse for parameter values making "
-        #             f"det vanish.",
-        #             UserWarning, stacklevel=2,
-        #         )
         R, pivots = self._m.rref()
         return (Matrix._wrap(R,
                              aug_cols=self._aug_cols,
@@ -350,6 +332,9 @@ class Matrix:
 
     def nullspace(self):
         return [Matrix._wrap(v, field=self._field) for v in self._m.nullspace()]
+
+    def columnspace(self):
+            return [Matrix._wrap(v, field=self._field) for v in self._m.columnspace()]
 
     def _eigenspace(self, lam):
         """Basis of ker(A - lam I) over lam.field, as a list of Vectors
