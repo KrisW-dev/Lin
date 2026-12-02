@@ -346,6 +346,50 @@ def test_is_nilpotent():
     assert Matrix([[0, 0], [0, 0]]).is_nilpotent()
     assert not Matrix([[1, 0], [0, 1]]).is_nilpotent()
     assert not Matrix([[0, 1], [1, 0]]).is_nilpotent()
+
+def test_matrix_times_vector():
+    from linalg import VectorSpace, Vector
+    from field import QQ
+    A = Matrix([[1, 2], [3, 4]])
+    V = VectorSpace(2)
+    v = Vector((5, 6), V)
+    result = A * v
+    assert isinstance(result, Vector)
+    assert result.space.dim == 2
+    assert result.space.field is QQ
+    assert all(c._sympy == e for c, e in
+               zip(result.canonical_coords(), (17, 39)))
+
+
+def test_matrix_times_vector_matmul():
+    from linalg import VectorSpace, Vector
+    A = Matrix([[1, 2], [3, 4]])
+    v = Vector((5, 6), VectorSpace(2))
+    result = A @ v
+    assert all(c._sympy == e for c, e in
+               zip(result.canonical_coords(), (17, 39)))
+
+
+def test_matrix_times_vector_dim_mismatch():
+    from linalg import VectorSpace, Vector
+    A = Matrix([[1, 2], [3, 4]])
+    v = Vector((1, 2, 3), VectorSpace(3))
+    with raises(ValueError):
+        A * v
+
+
+def test_matrix_times_vector_field_mismatch():
+    import sympy as sp
+    from linalg import VectorSpace, Vector
+    from field import QQ, AlgebraicField
+    from polynomial import Scalar
+    A = Matrix([[1, 2], [3, 4]])          # over QQ
+    x = sp.Symbol("x")
+    K = AlgebraicField(x**2 - 2)
+    V = VectorSpace(2, field=K)
+    v = Vector((Scalar(1, K), Scalar(2, K)), V)
+    with raises(ValueError):
+        A * v
     
 # ----------------------------------------------------------------------
 # minimal runner

@@ -130,6 +130,30 @@ class VectorSpace:
             return P_primary.T()
         return M1.inv() * M2
 
+    def subspace(self, vectors):
+        """The subspace of self spanned by ``vectors`` (a list of Vectors)."""
+        for v in vectors:
+            if not isinstance(v, Vector) or v.space != self:
+                raise ValueError(
+                    f"subspace: expected Vectors in {self!r}, got {v!r}")
+        if not vectors:
+            return Subspace(self, [])
+        # compute a basis via rref
+        M = Matrix([list(v.canonical_coords()) for v in vectors],
+                field=self.field).T()
+        R, pivots = M.rref()
+        basis = []
+        for j in pivots:
+            col = M.col(j)
+            basis.append(Vector.from_column_matrix(col, self))
+        return Subspace(self, basis)
+
+    def sum(self, S, T):
+        """The sum S + T of two subspaces of self."""
+        if S.ambient != self or T.ambient != self:
+            raise ValueError("sum: subspaces must share this ambient space")
+        return self.subspace(S.basis() + T.basis())
+
     def __eq__(self, other):
         return (isinstance(other, VectorSpace)
                 and self.dim == other.dim
@@ -300,6 +324,94 @@ class Vector:
     def _repr_latex_(self):
         return self.as_column_matrix()._repr_latex_()
 
+# ---------------------------------------------------------------------------
+# Subspace
+# ---------------------------------------------------------------------------
+
+class Subspace:
+    """A subspace of a VectorSpace, given by a basis.
+
+    Primary spaces only (is_dual=False) in Stage 1; dual subspaces are
+    deferred.  The basis is stored as a list of Vectors, all in the
+    ambient space.
+    """
+
+    def __init__(self, ambient, basis):
+        if ambient.is_dual:
+            raise NotImplementedError(
+                "Subspace: dual subspaces are deferred (Stage 2)")
+        if not isinstance(ambient, VectorSpace):
+            raise TypeError("Subspace: ambient must be a VectorSpace")
+        # basis: list of Vectors in `ambient`
+        for b in basis:
+            if b.space != ambient:
+                raise ValueError(
+                    f"Subspace: basis vector in {b.space!r} is not "
+                    f"in ambient {ambient!r}")
+        # trim to an actual basis: drop zeros, then compute the rank
+        if basis: # if not basis is empty so we get the trivial subspace
+            M = Matrix([list(b.canonical_coords()) for b in basis],
+                       field=ambient.field).T()
+            r = M.rank()
+            # keep the first r independent ones
+            basis = basis[:r]
+        self.ambient = ambient
+        self._basis = list(basis)
+
+    @property
+    def dim(self):
+        return len(self._basis)
+
+    def basis(self):
+        return list(self._basis)
+
+    def contains(self, v):
+        """True iff v is a linear combination of the basis vectors."""
+        if not isinstance(v, Vector) or v.space != self.ambient:
+            return False
+        if not self._basis:
+            return all(c.is_zero() for c in v.canonical_coords())
+        M = Matrix([list(b.canonical_coords()) for b in self._basis],
+                   field=self.ambient.field).T()
+        N = M.augment(v.as_column_matrix())
+        return N.rank() == M.rank()
+
+    def __eq__(self, other):
+        if not isinstance(other, Subspace):
+            return NotImplemented
+        if other.ambient != self.ambient:
+            return False
+        # equal if same span: rank of concatenation equals both ranks
+        if self.dim != other.dim:
+            return False
+        combined = self._basis + other._basis
+        M = Matrix([list(b.canonical_coords()) for b in combined],
+                   field=self.ambient.field).T()
+        return M.rank() == self.dim
+
+    def __add__(self, other):
+        if not isinstance(other, Subspace):
+            return NotImplemented
+        if other.ambient != self.ambient:
+            raise ValueError(
+                f"subspace addition: different ambient spaces "
+                f"{self.ambient!r} vs {other.ambient!r}")
+        return self.ambient.sum(self, other)
+
+    def __hash__(self):
+        # hash on the tuple of basis coordinates; equality-compatible
+        return hash((self.ambient,
+                     tuple(tuple(b.canonical_coords()) for b in self._basis)))
+
+    def __repr__(self):
+        return f"Subspace({self.ambient!r}, {self._basis!r})"
+
+    def _repr_latex_(self):
+        if not self._basis:
+            return "$\\{0\\}$"
+        parts = [b._repr_latex_().strip("$") for b in self._basis]
+        inner = ",\\, ".join(parts)
+        return (f"$\\operatorname{{span}}\\left\\{{{inner}\\right\\}}$")
 
 # ---------------------------------------------------------------------------
 # LinearMap

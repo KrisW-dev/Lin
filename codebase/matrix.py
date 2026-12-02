@@ -215,14 +215,33 @@ class Matrix:
     def __rsub__(self, other):
         return Matrix._wrap(_exact(other) - self._m, field=self._field)
 
+    # def __mul__(self, other):
+    #     return Matrix._wrap(self._m * self._coerce(other), field=self._field)
+
     def __mul__(self, other):
+        from linalg import Vector, VectorSpace
+        if isinstance(other, Vector):
+            if self.ncols != other.space.dim:
+                raise ValueError(
+                    f"A * v: A has {self.ncols} columns, "
+                    f"v lives in dimension {other.space.dim}")
+            if self._field != other.space.field:
+                raise ValueError(
+                    f"A * v: A is over {self._field!r}, "
+                    f"v lives over {other.space.field!r}")
+            prod = self._m * other.as_column_matrix()._m       # n x 1 SymPy
+            V = VectorSpace(self.nrows, field=self._field)
+            return Vector(tuple(prod[i, 0] for i in range(prod.rows)), V)
         return Matrix._wrap(self._m * self._coerce(other), field=self._field)
+
+    def __matmul__(self, other):
+        return self.__mul__(other)
 
     def __rmul__(self, other):
         return Matrix._wrap(_exact(other) * self._m, field=self._field)
 
-    def __matmul__(self, other):
-        return Matrix._wrap(self._m * self._coerce(other), field=self._field)
+    # def __matmul__(self, other):
+    #     return Matrix._wrap(self._m * self._coerce(other), field=self._field)
 
     def __pow__(self, n):
         if n == -1:
@@ -300,17 +319,17 @@ class Matrix:
         return self
 
     def rref(self):
-        if self.nrows == self.ncols:
-            d = self._m.det()
-            if d == 0:
-                raise ValueError("rref: matrix is singular (det = 0)")
-            if not d.is_number:
-                warnings.warn(
-                    f"rref: det = {d}, not known to be nonzero; pivots are "
-                    f"generic and may collapse for parameter values making "
-                    f"det vanish.",
-                    UserWarning, stacklevel=2,
-                )
+        # if self.nrows == self.ncols:
+        #     d = self._m.det()
+        #     if d == 0:
+        #         raise ValueError("rref: matrix is singular (det = 0)")
+        #     if not d.is_number:
+        #         warnings.warn(
+        #             f"rref: det = {d}, not known to be nonzero; pivots are "
+        #             f"generic and may collapse for parameter values making "
+        #             f"det vanish.",
+        #             UserWarning, stacklevel=2,
+        #         )
         R, pivots = self._m.rref()
         return (Matrix._wrap(R,
                              aug_cols=self._aug_cols,
