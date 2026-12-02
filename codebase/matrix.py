@@ -23,6 +23,13 @@ def E(i, j, shape, fld=None):
     from field import QQ
     return Matrix.elementary(i, j, shape, fld if fld is not None else QQ)
 
+def ShiftUp(n,fld=None):
+    from field import QQ
+    return Matrix.shift_up(n,  fld if fld is not None else QQ)
+
+def ShiftDown(n,fld=None):
+    from field import QQ
+    return Matrix.shift_down(n,  fld if fld is not None else QQ)
 
 def _exact(x):
     """Coerce to a SymPy object; refuse floats (exact arithmetic only).
@@ -152,6 +159,8 @@ class Matrix:
     # ---- augment / stack ------------------------------------------
 
     def augment(self, other):
+        if not self.field == other.field:
+            raise ValueError("Different ground fields")
         if not isinstance(other, Matrix):
             other = Matrix(other, field=self._field)
         if self.nrows != other.nrows:
@@ -165,6 +174,8 @@ class Matrix:
                             field=self._field)
 
     def stack(self, other):
+        if not self.field == other.field:
+            raise ValueError("Different ground fields")
         if not isinstance(other, Matrix):
             other = Matrix(other, field=self._field)
         if self.ncols != other.ncols:
@@ -176,6 +187,14 @@ class Matrix:
         return Matrix._wrap(result, stack_rows=sorted(set(stk)),
                             aug_cols=self._aug_cols,
                             field=self._field)
+
+    def direct_sum(self,other):
+        if not self.field == other.field:
+            raise ValueError("Different ground fields")
+        ground_field = self._field
+        m1,n1 = self.shape
+        m2,n2 = other.shape
+        return (self.augment(Z(m1,n2,fld=ground_field))).stack(Z(m2,n1,fld=ground_field).augment(other))
 
     # ---- arithmetic -----------------------------------------------
 
@@ -357,6 +376,20 @@ class Matrix:
         M[i - 1, j - 1] = 1
         return cls._wrap(M, field=fld)
 
+    @classmethod
+    def shift_up(cls,n,fld):
+        M = SympyMatrix.zeros(n)
+        for i in range(n-1):
+            M[i,i+1] = 1
+        return cls._wrap(M, field=fld)
+
+    @classmethod
+    def shift_down(cls,n,fld):
+        M = SympyMatrix.zeros(n)
+        for i in range(1,n):
+            M[i,i-1] = 1
+        return cls._wrap(M, field=fld)
+
     # ---- acteristic polynomial / spectrum --------------------
 
     def charpoly(self, field=None):
@@ -403,8 +436,10 @@ class Matrix:
         raise RuntimeError("minimal polynomial not found (should be unreachable)")
 
     def spectre(self, field=None):
+        """LaTeX display not implemented, use $\\mathtt{eigenvects}$ for that"""
         from field import QQ, AlgebraicField
         from polynomial import Scalar
+        #from linalg import SpectreResult
         if field is None:
             field = QQ
         factorization = self.charpoly(field).factor()
@@ -417,20 +452,21 @@ class Matrix:
                 K = AlgebraicField(f_poly.to_sympy_poly(), alias="\\alpha")
                 lam = Scalar(K.generator, K)
                 out.append((lam, mult))
-        return out
+        return SpectreResult(out)
 
     def eigenvects(self, field=None):
         """List of (eigenvalue: Scalar, algebraic_multiplicity, [eigenvectors]).
-
-        For each irreducible factor of charpoly over ``field``:
-        - degree 1: eigenvalue in ``field``, eigenspace computed over ``field``.
-        - degree > 1: eigenvalue is the generator of QQ(alpha), eigenspace
-        computed over QQ(alpha).  The other conjugate roots live in the
-        splitting field and are not computed (Level 1½ policy: one extension
-        per factor, no recursion into splitting fields).
+        
+                For each irreducible factor of charpoly over ``field``:
+                - degree 1: eigenvalue in ``field``, eigenspace computed over ``field``.
+                - degree > 1: eigenvalue is the generator of QQ(alpha), eigenspace
+                computed over QQ(alpha).  The other conjugate roots live in the
+                splitting field and are not computed (Level 1½ policy: one extension
+                per factor, no recursion into splitting fields).
         """
         from field import QQ, AlgebraicField
         from polynomial import Scalar
+        #from linalg import EigenResult
         if field is None:
             field = QQ
         out = []
@@ -445,7 +481,7 @@ class Matrix:
                 lam = Scalar(K.generator, K)
             evecs = self._eigenspace(lam)
             out.append((lam, mult, evecs))
-        return out
+        return EigenResult(out)
 
     # ---- LaTeX ----------------------------------------------------
 
@@ -482,3 +518,72 @@ class Matrix:
             _display(Latex(s))
         else:
             print(s)
+
+class EigenResult:
+    """The return value of Matrix.eigenvects(): list-like over
+    (eigenvalue, algebraic_multiplicity, [eigenvectors]), with a
+    LaTeX display showing the whole spectrum as a table.
+    """
+
+    def __init__(self, triples):
+        self._triples = list(triples)
+
+    def __iter__(self):
+        return iter(self._triples)
+
+    def __len__(self):
+        return len(self._triples)
+
+    def __getitem__(self, i):
+        return self._triples[i]
+
+    def __repr__(self):
+        return f"EigenResult({self._triples!r})"
+
+    def _repr_latex_(self):
+        rows = []
+        for lam, alg, evecs in self._triples:
+            lam_tex = lam._latex_inner()
+            geom = len(evecs)
+            # eigenspace basis, as a bracketed column-list
+            if geom == 0:
+                evec_tex = "\\{0\\}"
+            else:
+                cols = []
+                for v in evecs:
+                    v_tex = v._repr_latex_().strip("$")
+                    cols.append(v_tex)
+                evec_tex = "\\left\\{" + ",\\, ".join(cols) + "\\right\\}"
+            row = (f"\\lambda = {lam_tex} & "
+                   f"\\text{{alg}} = {alg},\\; \\text{{geom}} = {geom} & "
+                   f"{evec_tex}")
+            rows.append(row)
+        body = " \\\\\n ".join(rows)
+        return ("$\\begin{array}{ccl}\n" + body + "\n\\end{array}$")
+
+class SpectreResult:
+    """The return value of Matrix.eigenvects(): list over
+    (eigenvalue, algebraic_multiplicity).
+    """
+
+    def __init__(self, pairs):
+        self._pairs = list(pairs)
+
+    def __iter__(self):
+        return iter(self._pairs)
+
+    def __len__(self):
+        return len(self._pairs)
+
+    def __getitem__(self, i):
+        return self._pairs[i]
+
+    def __repr__(self):
+        return f"SpectreResult({self._pairs!r})"
+
+    def _repr_latex_(self):
+        latex_pairs = []
+        for lam, alg in self._pairs:
+            latex_pairs.append(f"({lam._latex_inner()},{alg})")
+        body = ",".join(latex_pairs)
+        return ("$\\left\\{" + body + "\\right\\}$")

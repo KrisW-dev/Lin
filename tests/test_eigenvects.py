@@ -94,6 +94,10 @@ def test_eigenvects_2022_A():
     geom_mul = {int(lam._sympy): len(evecs) for lam, _, evecs in ev}
     # fill in from the print
     assert geom_mul == {4: 1, 2: 1, 3:2, -1:2}
+    if A.is_sqf_charpoly():
+        print("True")
+    else:
+        print("False")
 
 
 def test_eigenvects_2022_C():
@@ -134,6 +138,7 @@ def test_eigenvects_irrational():
     assert evecs[0].space.field is lam.field
 
 
+
 def test_eigenvects_rotation():
     A = Matrix([[0, -1], [1, 0]])
     ev = A.eigenvects()
@@ -142,6 +147,19 @@ def test_eigenvects_rotation():
     assert alg == 1
     assert lam.field.degree == 2
     assert len(evecs) == 1
+
+def test_eigenvects_returns_eigenresult():
+    from linalg import EigenResult
+    A = Matrix([[1, 0], [0, 2]])
+    ev = A.eigenvects()
+    assert isinstance(ev, EigenResult)
+    # unpacking still works
+    pairs = [(lam, alg) for lam, alg, _ in ev]
+    assert len(pairs) == 2
+    # display
+    tex = ev._repr_latex_()
+    assert tex.startswith("$") and tex.endswith("$")
+    assert "\\text{alg}" in tex and "\\text{geom}" in tex
 
 
 if __name__ == "__main__":

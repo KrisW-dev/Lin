@@ -127,6 +127,66 @@ def test_vector_dual_is_form():
     assert phi.domain == V
     assert phi.codomain.dim == 1
 
+def test_vector_addition():
+    V = VectorSpace(2)
+    v = Vector((1, 2), V)
+    w = Vector((3, 4), V)
+    s = v + w
+    assert s.canonical_coords() == (Rational(4), Rational(6), )  # adjust if Scalar tuple
+    # simpler:
+    assert all(a._sympy == b for a, b in zip(s.canonical_coords(), (4, 6)))
+
+
+def test_vector_subtraction():
+    V = VectorSpace(2)
+    v = Vector((3, 5), V)
+    w = Vector((1, 2), V)
+    s = v - w
+    assert all(c._sympy == e for c, e in zip(s.canonical_coords(), (2, 3)))
+
+
+def test_vector_negation():
+    V = VectorSpace(2)
+    v = Vector((1, -2), V)
+    n = -v
+    assert all(c._sympy == e for c, e in zip(n.canonical_coords(), (-1, 2)))
+
+
+def test_vector_scalar_multiplication():
+    V = VectorSpace(2)
+    v = Vector((1, 2), V)
+    assert all(c._sympy == e for c, e in zip((3 * v).canonical_coords(), (3, 6)))
+    assert all(c._sympy == e for c, e in zip((v * 3).canonical_coords(), (3, 6)))
+
+
+def test_vector_incompatible_spaces():
+    V1 = VectorSpace(2)
+    V2 = VectorSpace(3)
+    with raises(ValueError):
+        Vector((1, 2), V1) + Vector((1, 2, 3), V2)
+
+
+def test_vector_zero():
+    V = VectorSpace(3)
+    z = Vector.zero(V)
+    assert all(c.is_zero() for c in z.coords)
+    v = Vector((1, 2, 3), V)
+    assert v + z == v
+
+
+def test_vector_arithmetic_in_extension():
+    x = sp.Symbol("x")
+    K = AlgebraicField(x**2 - 2)
+    V = VectorSpace(2, field=K)
+    alpha = Scalar(K.generator, K)
+    v = Vector((alpha, 1), V)
+    w = Vector((1, 1), V)
+    s = v + w
+    # s = (α + 1, 2)
+    s_canon = s.canonical_coords()
+    assert (s_canon[0] - (alpha + 1)).is_zero()
+    assert s_canon[1]._sympy == 2
+
 
 # ----------------------------------------------------------------------
 # LinearMap

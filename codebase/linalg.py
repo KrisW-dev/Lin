@@ -225,6 +225,44 @@ class Vector:
                          [list(c._sympy for c in self.canonical_coords())],
                          self.space, Q1)
 
+    def __add__(self, other):
+        if not isinstance(other, Vector):
+            return NotImplemented
+        if other.space != self.space:
+            raise ValueError(
+                f"incompatible spaces: {self.space!r} vs {other.space!r}")
+        ac = self.canonical_coords()
+        bc = other.canonical_coords()
+        return Vector(tuple(a + b for a, b in zip(ac, bc)), self.space)
+
+    def __sub__(self, other):
+        if not isinstance(other, Vector):
+            return NotImplemented
+        if other.space != self.space:
+            raise ValueError(
+                f"incompatible spaces: {self.space!r} vs {other.space!r}")
+        ac = self.canonical_coords()
+        bc = other.canonical_coords()
+        return Vector(tuple(a - b for a, b in zip(ac, bc)), self.space)
+
+    def __neg__(self):
+        return Vector(tuple(-c for c in self.canonical_coords()), self.space)
+
+    def __mul__(self, scalar):
+        from polynomial import Scalar
+        if isinstance(scalar, Vector):
+            return NotImplemented
+        s = scalar if isinstance(scalar, Scalar) else Scalar(scalar, self.space.field)
+        return Vector(tuple(s * c for c in self.canonical_coords()), self.space)
+
+    def __rmul__(self, scalar):
+        return self.__mul__(scalar)
+
+    @classmethod
+    def zero(cls, space):
+        """The zero vector in ``space``."""
+        return cls(tuple(0 for _ in range(space.dim)), space)
+
     @classmethod
     def from_column_matrix(cls, A, space, basis=None):
         """Build a Vector from an n x 1 Matrix (a column vector).
@@ -408,3 +446,5 @@ class LinearMap:
                 + f" & {largs} & \\mapsto & {image} "
                 + closing
                 + "$")
+    
+    

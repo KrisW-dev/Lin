@@ -6,6 +6,12 @@ import sympy as sp
 
 from field import Field, QQ, AlgebraicField
 
+try:
+    from IPython.display import display as _display, Latex
+    _HAVE_IPYTHON = True
+except ImportError:
+    _HAVE_IPYTHON = False
+
 def _scalar_latex(value, field):
     """Render a SymPy expression as LaTeX, replacing the field's
     generator with its alias when the field is algebraic."""
@@ -78,6 +84,13 @@ class Scalar:
 
     def __repr__(self):
         return f"Scalar({self._sympy!r}, {self.field!r})"
+
+    def display(self):
+            s = self._repr_latex_()
+            if _HAVE_IPYTHON:
+                _display(Latex(s))
+            else:
+                print(s)
 
 class Polynomial:
     """A polynomial over a Field, as an ascending list of Scalars."""
