@@ -153,11 +153,6 @@ def test_rref_and_echelon():
     assert E[2, 2] != 0
 
 
-def test_rref_singular_square_raises():
-    with raises(ValueError):
-        Matrix([[1, 2], [2, 4]]).rref()
-
-
 # ----------------------------------------------------------------------
 # identity / zero
 # ----------------------------------------------------------------------

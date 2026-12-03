@@ -516,8 +516,10 @@ class Matrix:
 
     # ---- LaTeX ----------------------------------------------------
 
-    def _repr_latex_(self):
+    def _stripped_repr_latex(self):
+
         from polynomial import Scalar
+
         BS = chr(92)
         ROWSEP = BS + BS
         HL = BS + "hline"
@@ -525,7 +527,7 @@ class Matrix:
         aug, stk = set(self._aug_cols), set(self._stack_rows)
 
         colspec = "".join("r" + ("|" if j in aug else "")
-                          for j in range(1, n + 1))
+                            for j in range(1, n + 1))
 
         def cell(expr):
             s = Scalar(expr, self._field)._latex_inner()
@@ -534,14 +536,17 @@ class Matrix:
         units = []
         for i in range(1, m + 1):
             content = " & ".join(cell(self._m[i - 1, j - 1])
-                                 for j in range(1, n + 1))
+                                    for j in range(1, n + 1))
             prefix = (HL + "\n") if (i > 1 and (i - 1) in stk) else ""
             units.append(prefix + " " + content)
 
         body = (" " + ROWSEP + "\n").join(units)
 
-        return ("$" + BS + "left[" + BS + "begin{array}{" + colspec + "}\n"
-                + body + "\n" + BS + "end{array}" + BS + "right]$")
+        return (BS + "left[" + BS + "begin{array}{" + colspec + "}\n"
+                + body + "\n" + BS + "end{array}" + BS + "right]")
+
+    def _repr_latex_(self):
+        return ("$" + self._stripped_repr_latex() + "$")
 
     def display(self):
         s = self._repr_latex_()
@@ -549,6 +554,51 @@ class Matrix:
             _display(Latex(s))
         else:
             print(s)
+
+class MatrixList:
+    def __init__(self, mlist=None):
+        self._mlist = list(mlist) if mlist is not None else []
+
+    @classmethod
+    def empty(cls):
+        return cls([])
+
+    def __iter__(self):
+        return iter(self._mlist)
+
+    def __len__(self):
+        return len(self._mlist)
+
+    def __getitem__(self, i):
+        return self._mlist[i]
+
+    def __contains__(self, M):
+        return M in self._mlist
+
+    def __add__(self, other):
+        if not isinstance(other, MatrixList):
+            other = MatrixList(other)
+        return MatrixList(self._mlist + other.to_list())
+
+    def to_list(self):
+        return list(self._mlist)
+
+    def append(self, M):
+        self._mlist.append(M)
+
+    def extend(self, Ms):
+        if not isinstance(Ms, MatrixList):
+            Ms = MatrixList(Ms)
+        self._mlist.extend(Ms.to_list())
+
+    def __repr__(self):
+        return f"MatrixList({self._mlist!r})"
+
+    def _repr_latex_(self):
+        if not self._mlist:
+            return "$\\left(\\right)$"
+        parts = [M._stripped_repr_latex() for M in self._mlist]
+        return "$\\left(" + ",\\, ".join(parts) + "\\right)$"
 
 class EigenResult:
     """The return value of Matrix.eigenvects(): list-like over
@@ -618,3 +668,5 @@ class SpectreResult:
             latex_pairs.append(f"({lam._latex_inner()},{alg})")
         body = ",".join(latex_pairs)
         return ("$\\left\\{" + body + "\\right\\}$")
+
+

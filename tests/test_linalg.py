@@ -430,6 +430,93 @@ def test_vector_from_to_column_matrix_roundtrip():
     assert A.shape == (3, 1)
     assert Vector.from_column_matrix(A, V) == v
 
+def test_vector_list_is_accepted():
+    from linalg import VectorSpace, Vector, VectorList
+    V = VectorSpace(2)
+    e1 = Vector((1, 0), V)
+    e2 = Vector((0, 1), V)
+    vl = VectorList([e1, e2])
+    assert V.is_basis(vl)
+    assert V.is_basis([e1, e2])              # list also works
+    # both return the same result
+    assert (V.coordinates_matrix(vl)
+            == V.coordinates_matrix([e1, e2]))
+
+
+def test_canonical_basis_returns_vectorlist():
+    from linalg import VectorSpace, VectorList
+    V = VectorSpace(3)
+    B = V.canonical_basis()
+    assert isinstance(B, VectorList)
+    assert len(B) == 3
+    assert V.is_basis(B)
+
+
+def test_subspace_basis_returns_vectorlist():
+    from linalg import VectorSpace, Vector, VectorList
+    V = VectorSpace(3)
+    S = V.subspace([Vector((1, 0, 0), V), Vector((0, 1, 0), V)])
+    assert isinstance(S.basis(), VectorList)
+
+
+def test_vector_list_display():
+    from linalg import VectorSpace, Vector, VectorList
+    V = VectorSpace(2)
+    vl = VectorList([Vector((1, 0), V), Vector((0, 1), V)])
+    tex = vl._repr_latex_()
+    assert tex.startswith("$") and tex.endswith("$")
+    assert "\\left(" in tex
+
+def test_vector_list_empty():
+    from linalg import VectorList
+    vl = VectorList.empty()
+    assert len(vl) == 0
+    assert list(vl) == []
+
+
+def test_vector_list_append():
+    from linalg import VectorSpace, Vector, VectorList
+    V = VectorSpace(2)
+    vl = VectorList.empty()
+    v = Vector((1, 0), V)
+    vl.append(v)
+    assert len(vl) == 1
+    assert vl[0] == v
+
+
+def test_vector_list_add():
+    from linalg import VectorSpace, Vector, VectorList
+    V = VectorSpace(2)
+    e1 = Vector((1, 0), V)
+    e2 = Vector((0, 1), V)
+    vl1 = VectorList([e1])
+    vl2 = VectorList([e2])
+    vl3 = vl1 + vl2
+    assert len(vl3) == 2
+    assert vl3[0] == e1
+    assert vl3[1] == e2
+
+
+def test_vector_list_contains():
+    from linalg import VectorSpace, Vector, VectorList
+    V = VectorSpace(2)
+    e1 = Vector((1, 0), V)
+    e2 = Vector((0, 1), V)
+    vl = VectorList([e1])
+    assert e1 in vl
+    assert e2 not in vl
+
+
+def test_subspace_basis_is_copy():
+    from linalg import VectorSpace, Vector
+    V = VectorSpace(2)
+    S = V.subspace([Vector((1, 0), V)])
+    b1 = S.basis()
+    b2 = S.basis()
+    assert b1 is not b2                       # separate copies
+    b1.append(Vector((0, 1), V))              # mutate b1
+    assert len(S.basis()) == 1                 # S unchanged
+
 
 # ----------------------------------------------------------------------
 # minimal runner

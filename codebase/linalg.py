@@ -1,6 +1,6 @@
 """
-Linear algebra of column vectors over $\\mathbb{Q}$ with exact `SymPy`
-rational numbers `sympy.Rational`.
+Linear algebra of column vectors over a field (default $\\mathbb{Q}$),
+with exact SymPy arithmetic.
 
 Author: K.Worytkiewicz
 """
@@ -15,8 +15,8 @@ from matrix import Matrix
 # ---------------------------------------------------------------------------
 
 def _default_names(n):
-    """Generic display names for $\\mathbb{Q}^n$: ``x, y, z`` for n<=3,
-    else ``x1, ..., xn``."""
+    """Generic display names for Q^n: ``x, y, z`` for n <= 3, else
+    ``x1, ..., xn``."""
     if n == 2:
         return list(sp.symbols("x y"))
     if n == 3:
@@ -25,13 +25,74 @@ def _default_names(n):
 
 
 # ---------------------------------------------------------------------------
+# VectorList — list of Vectors, with a display
+# ---------------------------------------------------------------------------
+
+class VectorList:
+    def __init__(self, vlist=None):
+        self._vlist = list(vlist) if vlist is not None else []
+
+    @classmethod
+    def empty(cls):
+        return cls([])
+
+    def __iter__(self):
+        return iter(self._vlist)
+
+    def __len__(self):
+        return len(self._vlist)
+
+    def __getitem__(self, i):
+        return self._vlist[i]
+
+    def __contains__(self, v):
+        return v in self._vlist
+
+    def __add__(self, other):
+        if not isinstance(other, VectorList):
+            other = _as_vector_list(other)
+        return VectorList(self._vlist + other.to_list())
+
+    def to_list(self):
+        return list(self._vlist)
+
+    def append(self, v):
+        """Append v in place.  Note: VectorList is mutable; callers that
+        want to preserve the original should copy first
+        (VectorList(vl.to_list()))."""
+        self._vlist.append(v)
+
+    def extend(self, vs):
+        """Extend in place with an iterable of Vectors."""
+        vs = _as_vector_list(vs)
+        self._vlist.extend(vs.to_list())
+
+    def __repr__(self):
+        return f"VectorList({self._vlist!r})"
+
+    def _repr_latex_(self):
+        if not self._vlist:
+            return "$\\left(\\right)$"
+        parts = [v.as_column_matrix()._stripped_repr_latex()
+                 for v in self._vlist]
+        return "$\\left(" + ",\\, ".join(parts) + "\\right)$"
+
+def _as_vector_list(vectors):
+    """Coerce a list / VectorList to a VectorList (idempotent)."""
+    if isinstance(vectors, VectorList):
+        return vectors
+    return VectorList(vectors)
+
+
+# ---------------------------------------------------------------------------
 # VectorSpace
 # ---------------------------------------------------------------------------
 
 class VectorSpace:
-    """$\\mathbb{Q}^n$, with an implementation marker ``is_dual``
-    (column vectors vs linear forms) and a coefficient ``field``
-    (default QQ; provision for future ring/module generalisation)."""
+    """$\\mathbb{Q}^n$ (or an extension), with an implementation marker
+    ``is_dual`` (column vectors vs linear forms) and a coefficient
+    ``field`` (default QQ; provision for future ring/module
+    generalisation)."""
 
     def __init__(self, n, is_dual=False, field=None):
         from field import QQ
@@ -40,28 +101,23 @@ class VectorSpace:
         self.field = field if field is not None else QQ
 
     def dual(self):
-        """A *fresh* :class:`VectorSpace` isomorphic to ``self``, tag flipped.
-
-        $E$ and $E^{\\ast}$ are isomorphic but not identical.
-        """
+        """A *fresh* :class:`VectorSpace` isomorphic to ``self``, tag
+        flipped.  $E$ and $E^{\\ast}$ are isomorphic but not identical."""
         return VectorSpace(self.dim, is_dual=not self.is_dual,
                            field=self.field)
 
     def iso_class(self):
-        """The canonical representative of the isomorphism class of this space.
-
-        In finite dimension, a vector space is determined up to isomorphism
-        by its dimension over its field.  This method returns the canonical
-        representative ``VectorSpace(dim, field=field)`` (with ``is_dual``
-        forgotten, since ``V`` and ``V*`` are isomorphic).
-
-        The name is short for "canonical representative of the isomorphism
-        class"; strictly the class is what `(dim, field)` names, and this
-        returns a member of it.
-        """
+        """The canonical representative of the isomorphism class of this
+        space.  In finite dimension, a vector space is determined up to
+        isomorphism by its dimension over its field.  The duality tag is
+        forgotten (V and V* are isomorphic)."""
         return VectorSpace(self.dim, field=self.field)
 
     def canonical_basis(self):
+        """The canonical basis of this space, as a VectorList
+        (or, for a dual space, a VectorList-shaped list of LinearMaps —
+        note: the current implementation returns a plain list for the
+        dual case, consistent with the deferred-dual policy)."""
         if self.is_dual:
             Q1 = VectorSpace(1, field=self.field)
             base = self.dual()
@@ -74,17 +130,11 @@ class VectorSpace:
                  for i in range(self.dim)]
         for b in basis:
             b.basis = basis
-        return basis
+        return VectorList(basis)
 
     def is_element(self, obj):
         """True iff ``obj`` is an element of this space, in this space's
-        representation.
-
-        - primary: a :class:`Vector` of the right dimension.
-        - dual: a linear form $\\mathbb{Q}^n \\to \\mathbb{Q}$
-          (the latter notation emphasises that $\\mathbb{Q}$ is considered
-          as a vector space over itself here).
-        """
+        representation (a Vector for primary, a linear form for dual)."""
         if self.is_dual:
             return (isinstance(obj, LinearMap)
                     and obj.domain.dim == self.dim
@@ -93,11 +143,12 @@ class VectorSpace:
         return isinstance(obj, Vector) and obj.space.dim == self.dim
 
     def coordinates_matrix(self, vectors):
-        """The n x n Matrix whose columns (primary) or rows (dual) are the
-        coordinate vectors of ``vectors`` w.r.t. the canonical basis.
+        """The n x n Matrix whose columns (primary) or rows (dual) are
+        the coordinate vectors of ``vectors`` w.r.t. the canonical basis.
 
-        Raises ValueError if ``len(vectors) != dim``.
-        """
+        Accepts a list or a VectorList.  Raises ValueError if
+        ``len(vectors) != dim``."""
+        vectors = _as_vector_list(vectors)
         if len(vectors) != self.dim:
             raise ValueError(
                 f"expected {self.dim} vectors, got {len(vectors)}")
@@ -111,8 +162,9 @@ class VectorSpace:
     def is_basis(self, vectors):
         """True iff ``vectors`` is a basis of this space.
 
-        Pure predicate: returns False on wrong length (no exception).
-        """
+        Pure predicate: returns False on wrong length.  Accepts a list or
+        a VectorList."""
+        vectors = _as_vector_list(vectors)
         if len(vectors) != self.dim:
             return False
         return self.coordinates_matrix(vectors).det() != 0
@@ -120,19 +172,19 @@ class VectorSpace:
     def transition_matrix(self, B1, B2):
         """Transition matrix from ``B1`` to ``B2``.
 
-        For a primary space: the Matrix ``P`` such that, for every vector ``v``,
-            ``P * v_in_B2_coords == v_in_B1_coords``.
-        Equivalently ``P = M1^{-1} * M2``, where ``M_i`` has the coordinates of
-        ``B_i`` as columns.
+        For a primary space: the Matrix ``P`` such that, for every vector
+        ``v``, ``P * v_in_B2_coords == v_in_B1_coords``.
+        Equivalently ``P = M1^{-1} * M2``, where ``M_i`` has the
+        coordinates of ``B_i`` as columns.
 
-        For a dual space (linear forms): the Matrix ``Q`` such that, for every
-        form ``phi``,
-            ``Q * phi_in_B1dual_coords == phi_in_B2dual_coords``.
-        If ``P`` is the primary transition from ``B1`` to ``B2``, then ``Q = P^T``.
-        (Forms act by precomposition, so the arrow reverses.)
+        For a dual space (linear forms): the Matrix ``Q`` such that, for
+        every form ``phi``, ``Q * phi_in_B1dual_coords
+        == phi_in_B2dual_coords``.  If ``P`` is the primary transition
+        from ``B1`` to ``B2``, then ``Q = P^T``.  (Forms act by
+        precomposition, so the arrow reverses.)
 
-        Raises ValueError if either basis is not a basis.
-        """
+        Accepts lists or VectorLists.  Raises ValueError if either basis
+        is not a basis."""
         if not self.is_basis(B1):
             raise ValueError("B1 is not a basis")
         if not self.is_basis(B2):
@@ -145,25 +197,27 @@ class VectorSpace:
         return M1.inv() * M2
 
     def subspace(self, vectors):
-        """The subspace of self spanned by ``vectors`` (a list of Vectors)."""
+        """The subspace of self spanned by ``vectors`` (list or
+        VectorList).
+
+        Primary spaces only in Stage 1; dual subspaces are deferred."""
+        if self.is_dual:
+            raise NotImplementedError(
+                "subspace: dual subspaces are deferred (Stage 2)")
+        vectors = _as_vector_list(vectors)
         for v in vectors:
             if not isinstance(v, Vector) or v.space != self:
                 raise ValueError(
                     f"subspace: expected Vectors in {self!r}, got {v!r}")
-        if not vectors:
-            return Subspace(self, [])
-        # compute a basis via rref
+        if len(vectors) == 0:
+            return Subspace(self, VectorList([]))
         M = Matrix([list(v.canonical_coords()) for v in vectors],
-                field=self.field).T()
-        R, pivots = M.rref()
-        basis = []
-        for j in pivots:
-            col = M.col(j)
-            basis.append(Vector.from_column_matrix(col, self))
-        return Subspace(self, basis)
+                   field=self.field).T()
+        _, pivots = M.rref()
+        basis = [Vector.from_column_matrix(M.col(j), self) for j in pivots]
+        return Subspace(self, VectorList(basis))
 
     def sum(self, S, T):
-        """The sum S + T of two subspaces of self."""
         if S.ambient != self or T.ambient != self:
             raise ValueError("sum: subspaces must share this ambient space")
         return self.subspace(S.basis() + T.basis())
@@ -191,16 +245,8 @@ class VectorSpace:
 # ---------------------------------------------------------------------------
 
 class Vector:
-    """An element of $\\mathbb{Q}^n$, with coordinates w.r.t. a specified
-    basis.  Coordinates are Scalars over ``space.field``.
-
-        Vector((1, 2), V)                  # coords in canonical basis
-        Vector((1, 2), V, basis=[...])     # coords in that basis
-
-    Equality is basis-independent: two Vectors are equal iff they are the
-    same underlying element of $\\mathbb{Q}^n$, regardless of the basis the
-    coordinates are stated in.
-    """
+    """An element of Q^n (or of an extension), with coordinates w.r.t.
+    a specified basis.  Coordinates are Scalars over ``space.field``."""
 
     def __init__(self, coords, space, basis=None, _basis_known=False):
         from polynomial import Scalar
@@ -226,10 +272,12 @@ class Vector:
 
     def canonical_coords(self):
         from polynomial import Scalar
-        basis = self.basis if self.basis is not None else self.space.canonical_basis()
-        P = Matrix([list(b.coords) for b in basis], field=self.space.field).T()
+        basis = (self.basis if self.basis is not None
+                 else self.space.canonical_basis())
+        P = Matrix([list(b.coords) for b in basis],
+                   field=self.space.field).T()
         v = Matrix([[c] for c in self.coords], field=self.space.field)
-        result = P * v                   # n x 1 Matrix
+        result = P * v
         return tuple(Scalar(result[i, 1], self.space.field)
                      for i in range(1, result.nrows + 1))
 
@@ -252,11 +300,8 @@ class Vector:
         return self.in_basis(self.space.canonical_basis())
 
     def dual(self):
-        """The linear form $v^{\\ast} : w \\mapsto \\langle v^{\\ast}, w\\rangle$,
-        as a :class:`LinearMap` $\\mathbb{Q}^n \\to \\mathbb{Q}$. Its
-        ``matrix()`` is $v^\\top \\in \\mathbb{Q}^{1 \\times n}$ (a matrix
-        $1 \\times n$); displayed as a starred column.
-        """
+        """The linear form v* : w ↦ ⟨v*, w⟩, as a LinearMap Q^n → Q.
+        Its matrix() is v^T ∈ Q^{1 × n}; displayed as a starred column."""
         Q1 = VectorSpace(1, field=self.space.field)
         name = f"{sp.latex(sp.Matrix([c._sympy for c in self.coords]))}^{{\\ast}}"
         return LinearMap(name,
@@ -303,11 +348,7 @@ class Vector:
 
     @classmethod
     def from_column_matrix(cls, A, space, basis=None):
-        """Build a Vector from an n x 1 Matrix (a column vector).
-
-        The entries become the coordinates in ``basis`` (or the canonical
-        basis if ``basis`` is None).
-        """
+        """Build a Vector from an n x 1 Matrix (a column vector)."""
         if A.ncols != 1:
             raise ValueError(
                 f"from_column_matrix: expected an n x 1 matrix, "
@@ -338,6 +379,7 @@ class Vector:
     def _repr_latex_(self):
         return self.as_column_matrix()._repr_latex_()
 
+
 # ---------------------------------------------------------------------------
 # Subspace
 # ---------------------------------------------------------------------------
@@ -346,51 +388,54 @@ class Subspace:
     """A subspace of a VectorSpace, given by a basis.
 
     Primary spaces only (is_dual=False) in Stage 1; dual subspaces are
-    deferred.  The basis is stored as a list of Vectors, all in the
-    ambient space.
-    """
+    deferred.  The basis is stored as a VectorList of Vectors, all in
+    the ambient space."""
 
     def __init__(self, ambient, basis):
+        # basis = [] -> the zero subspace {0}, by the convention that the
+        # span of the empty set is {0} (the empty sum).  To get the ambient
+        # space V as a subspace, use V.subspace(V.canonical_basis()).
         if ambient.is_dual:
             raise NotImplementedError(
                 "Subspace: dual subspaces are deferred (Stage 2)")
         if not isinstance(ambient, VectorSpace):
             raise TypeError("Subspace: ambient must be a VectorSpace")
-        # basis: list of Vectors in `ambient`
+        basis = _as_vector_list(basis)
         for b in basis:
             if b.space != ambient:
                 raise ValueError(
                     f"Subspace: basis vector in {b.space!r} is not "
                     f"in ambient {ambient!r}")
-        # trim to an actual basis: drop zeros, then compute the rank
-        if basis: # if not basis is empty so we get the trivial subspace
+        if len(basis) > 0:
             M = Matrix([list(b.canonical_coords()) for b in basis],
                        field=ambient.field).T()
             r = M.rank()
-            # keep the first r independent ones
-            basis = basis[:r]
+            basis = VectorList(basis.to_list()[:r])
+        else:
+            basis = VectorList([])
         self.ambient = ambient
-        self._basis = list(basis)
+        self._basis = basis
 
     @property
     def dim(self):
         return len(self._basis)
 
     def basis(self):
-        return list(self._basis)
+        """The basis of this subspace, as a VectorList (a fresh copy)."""
+        return VectorList(self._basis.to_list())
 
     def iso_class(self):
-        """
-        A subspace is a subset of some $\\mathbb{Q}^n$, stable under the ops. As a 
-        vector space, it is isomoprhic to $\\mathbb{Q}^d$ with $d$ being self's dimension.
-        """
+        """The canonical representative of the isomorphism class of this
+        subspace: a d-dimensional space over the ambient's field, where
+        d is this subspace's dimension.  The duality tag of the ambient
+        is forgotten (as for VectorSpace.iso_class)."""
         return VectorSpace(self.dim, field=self.ambient.field)
 
     def contains(self, v):
         """True iff v is a linear combination of the basis vectors."""
         if not isinstance(v, Vector) or v.space != self.ambient:
             return False
-        if not self._basis:
+        if self.dim == 0:
             return all(c.is_zero() for c in v.canonical_coords())
         M = Matrix([list(b.canonical_coords()) for b in self._basis],
                    field=self.ambient.field).T()
@@ -402,13 +447,18 @@ class Subspace:
             return NotImplemented
         if other.ambient != self.ambient:
             return False
-        # equal if same span: rank of concatenation equals both ranks
         if self.dim != other.dim:
             return False
-        combined = self._basis + other._basis
+        if self.dim == 0:
+            return True
+        combined = self._basis.to_list() + other._basis.to_list()
         M = Matrix([list(b.canonical_coords()) for b in combined],
                    field=self.ambient.field).T()
         return M.rank() == self.dim
+
+    # __hash__ deliberately not defined: equal subspaces may have different
+    # bases, so a basis-based hash would be inconsistent with __eq__.  If
+    # hashing is needed, hash the RREF canonical form of the column space.
 
     def __add__(self, other):
         if not isinstance(other, Subspace):
@@ -419,20 +469,17 @@ class Subspace:
                 f"{self.ambient!r} vs {other.ambient!r}")
         return self.ambient.sum(self, other)
 
-    def __hash__(self):
-        # hash on the tuple of basis coordinates; equality-compatible
-        return hash((self.ambient,
-                     tuple(tuple(b.canonical_coords()) for b in self._basis)))
-
     def __repr__(self):
         return f"Subspace({self.ambient!r}, {self._basis!r})"
 
     def _repr_latex_(self):
-        if not self._basis:
+        if self.dim == 0:
             return "$\\{0\\}$"
-        parts = [b._repr_latex_().strip("$") for b in self._basis]
+        parts = [b.as_column_matrix()._stripped_repr_latex()
+                 for b in self._basis]
         inner = ",\\, ".join(parts)
         return (f"$\\operatorname{{span}}\\left\\{{{inner}\\right\\}}$")
+
 
 # ---------------------------------------------------------------------------
 # LinearMap
@@ -444,19 +491,19 @@ def ker(f):
 def im(f):
     return f.image()
 
+
 class LinearMap:
-    """A named linear map $\\mathbb{Q}^n \\to \\mathbb{Q}^m$.
+    """A named linear map Q^n → Q^m.
 
-        LinearMap("T", M, V, W)                # matrix w.r.t canonical bases
+        LinearMap("T", M, V, W)
         LinearMap("T", M, V, W, dom_basis=B, cod_basis=C)
-        LinearMap("T", "x + y, x - y", V, W)   # parsed, domain names generic
+        LinearMap("T", "x + y, x - y", V, W)
 
-    A *linear form* is a :class:`LinearMap` to $\\mathbb{Q}$
-    ($=$ ``VectorSpace(1)``).
+    A *linear form* is a LinearMap to Q (= VectorSpace(1)).
 
-    The dual map $T^{\\ast} : W^{\\ast} \\to V^{\\ast}$ has matrix $M^\\top$.
-    Internally the un-transposed $M$ is stored, so that applying $T^{\\ast}$
-    to a form is $\\varphi \\mapsto \\varphi \\circ T$.
+    The dual map T* : W* → V* has matrix M^T.  Internally the
+    un-transposed M is stored, so that applying T* to a form is
+    φ ↦ φ ∘ T.
     """
 
     def __init__(self, name, matrix_or_text, domain, codomain,
@@ -467,23 +514,24 @@ class LinearMap:
             raise ValueError(
                 f"LinearMap {name!r}: domain over {domain.field!r}, "
                 f"codomain over {codomain.field!r}")
-    
+
         self._name = name
         self.domain = domain
         self.codomain = codomain
 
         if _stored_is_primary:
-            shape     = (codomain.dim, domain.dim)   # m x n
-            names_dim = domain.dim                   # column space = domain
+            shape = (codomain.dim, domain.dim)
+            names_dim = domain.dim
         else:
-            shape     = (domain.dim, codomain.dim)   # m x n, primary T : V -> W
-            names_dim = codomain.dim                 # column space = V
+            shape = (domain.dim, codomain.dim)
+            names_dim = codomain.dim
 
         if isinstance(matrix_or_text, str):
             if not _stored_is_primary:
                 raise ValueError("cannot build a dual map from text; "
                                  "use .dual() on the primary map")
-            self.names = list(names) if names is not None else _default_names(names_dim)
+            self.names = (list(names) if names is not None
+                          else _default_names(names_dim))
             pieces = parse_linear(matrix_or_text, self.names)
             if len(pieces) != codomain.dim:
                 raise ValueError(
@@ -493,14 +541,15 @@ class LinearMap:
                     for k in range(codomain.dim)]
             M = Matrix(rows, field=domain.field)
         else:
-            self.names = list(names) if names is not None else _default_names(names_dim)
-            M = matrix_or_text if isinstance(matrix_or_text, Matrix) \
-                else Matrix(matrix_or_text, field=domain.field)
+            self.names = (list(names) if names is not None
+                          else _default_names(names_dim))
+            M = (matrix_or_text if isinstance(matrix_or_text, Matrix)
+                 else Matrix(matrix_or_text, field=domain.field))
 
         if M.shape != shape:
             raise ValueError(f"matrix shape {M.shape} incompatible with "
                              f"{shape[1]} -> {shape[0]}")
-        self._matrix = M                  # what is STORED (a Matrix)
+        self._matrix = M
         self._stored_is_primary = _stored_is_primary
         self.dom_basis = (dom_basis if dom_basis is not None
                           else domain.canonical_basis())
@@ -508,11 +557,8 @@ class LinearMap:
                           else codomain.canonical_basis())
 
     def matrix(self):
-        """The matrix of this map, as a :class:`Matrix`.
-
-        For a dual map the *stored* matrix is the primary $M$; ``matrix()``
-        reports $M^\\top$ (the matrix of the dual map).
-        """
+        """The matrix of this map, as a Matrix.  For a dual map the
+        stored matrix is the primary M; matrix() reports M^T."""
         return self._matrix if self._stored_is_primary else self._matrix.T()
 
     def apply(self, arg):
@@ -522,26 +568,22 @@ class LinearMap:
             raise TypeError(f"{self._name}.apply expected {kind}; "
                             f"got {type(arg).__name__}")
         if self.domain.is_dual:
-            # self : W* -> V*, stored M : V -> W  (m x n)
-            # arg  : W  -> Q, matrix 1 x m
-            new_matrix = arg.matrix() * self._matrix         # 1 x n, = arg o T
+            new_matrix = arg.matrix() * self._matrix
             return LinearMap(f"{arg._name} \\circ {self._name}",
                              new_matrix, self.codomain.dual(),
                              VectorSpace(1, field=self.codomain.field))
         prod = self.matrix() * Matrix([[c] for c in arg.canonical_coords()],
                                       field=self.codomain.field)
-        # Q^1 ≅ Q: a 1-dimensional vector is its single coordinate, a scalar
         if self.codomain.dim == 1 and not self.codomain.is_dual:
             return prod[1, 1]
         return Vector(tuple(prod[i, 1] for i in range(1, prod.nrows + 1)),
                       self.codomain)
 
     def compose(self, other):
-        """``self ∘ other``, for ``other: U → self.domain``.
+        """self ∘ other, for other : U → self.domain.
 
         Primary maps compose by application; dual maps compose by
-        precomposition, so a dual composition is the dual of the reversed
-        primary composition: $S^{\\ast} \\circ T^{\\ast} = (T \\circ S)^{\\ast}$.
+        precomposition: (S∘T)* = T* ∘ S*.
         """
         if other.codomain != self.domain:
             raise ValueError(f"incompatible spaces in compose: "
@@ -555,25 +597,26 @@ class LinearMap:
         raise TypeError("cannot compose a primary map with a dual map")
 
     def dual(self):
-        """Return the dual map.  Involution: ``T.dual().dual()`` is ``T``
-        up to naming."""
+        """The dual map.  Involution: T.dual().dual() is T up to naming."""
         return LinearMap(f"{self._name}^{{\\ast}}",
-                         self._matrix,          # same stored matrix
+                         self._matrix,
                          self.codomain.dual(),
                          self.domain.dual(),
                          _stored_is_primary=not self._stored_is_primary)
 
     def kernel(self):
+        """The kernel of this map, as a Subspace of the domain."""
         ker = self._matrix.nullspace()
         dom = self.domain
         basis = [Vector.from_column_matrix(col, dom) for col in ker]
-        return Subspace(dom,basis)
+        return Subspace(dom, VectorList(basis))
 
     def image(self):
+        """The image of this map, as a Subspace of the codomain."""
         im = self._matrix.columnspace()
         cod = self.codomain
         basis = [Vector.from_column_matrix(col, cod) for col in im]
-        return Subspace(cod,basis)
+        return Subspace(cod, VectorList(basis))
 
     def __pow__(self, n):
         V = self.domain
@@ -588,7 +631,8 @@ class LinearMap:
         W = self.codomain
         if V != other.domain or W != other.codomain:
             raise ValueError("add: not in the same homset")
-        return LinearMap(f"{self._name}+{other._name}",self.matrix() + other.matrix(), V, W)
+        return LinearMap(f"{self._name}+{other._name}",
+                         self.matrix() + other.matrix(), V, W)
 
     def _repr_latex_(self):
         if self._stored_is_primary:
@@ -597,21 +641,22 @@ class LinearMap:
                 codstr = "\\mathbb{Q}"
             else:
                 codstr = self.codomain._repr_latex_().strip("$")
-            largs_m = sp.Matrix([n._sympy if hasattr(n, "_sympy") else n for n in self.names]) # column of arguments
-            largs   = sp.latex(largs_m) # just the columns of arguments, so sp.latex does the trick
-            image_m = self.matrix()._m * largs_m # symbolic result, need to do alignment by hand, courtesy of sp.latex...
-            image = "\\left[\\begin{array}{l}" + "\\\\".join([sp.latex(c) for c in image_m]) + "\\end{array}\\right]"
+            largs_m = sp.Matrix(
+                [n._sympy if hasattr(n, "_sympy") else n for n in self.names])
+            largs = sp.latex(largs_m)
+            image_m = self.matrix()._m * largs_m
+            image = ("\\left[\\begin{array}{l}"
+                     + "\\\\".join([sp.latex(c) for c in image_m])
+                     + "\\end{array}\\right]")
         else:
-            m = self.domain.dim                                 # dim W
-            domstr = self.domain._repr_latex_().strip("$")      # Q^m\ast
-            codstr = self.codomain._repr_latex_().strip("$")    # Q^n\ast
-            w_col_m = sp.Matrix(_default_names(m))              # m x 1, W-coords
-            largs   = sp.latex(w_col_m) + "^{\\ast}"
-            image   = sp.latex(self.matrix()._m * w_col_m) + "^{\\ast}"
+            m = self.domain.dim
+            domstr = self.domain._repr_latex_().strip("$")
+            codstr = self.codomain._repr_latex_().strip("$")
+            w_col_m = sp.Matrix(_default_names(m))
+            largs = sp.latex(w_col_m) + "^{\\ast}"
+            image = sp.latex(self.matrix()._m * w_col_m) + "^{\\ast}"
         return ("$\\begin{array}{rccl}"
                 + f" {self._name} : &{domstr} & \\longrightarrow & {codstr} "
                 + "\\\\\n"
                 + f" & {largs} & \\mapsto & {image} "
                 + "\\end{array}$")
-    
-    
