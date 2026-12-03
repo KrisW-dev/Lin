@@ -149,10 +149,10 @@ def test_eigenvects_rotation():
     assert len(evecs) == 1
 
 def test_eigenvects_returns_eigenresult():
-    from matrix import EigenResult
+    from matrix import EigenSystem
     A = Matrix([[1, 0], [0, 2]])
     ev = A.eigenvects()
-    assert isinstance(ev, EigenResult)
+    assert isinstance(ev, EigenSystem)
     # unpacking still works
     pairs = [(lam, alg) for lam, alg, _ in ev]
     assert len(pairs) == 2

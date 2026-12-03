@@ -500,7 +500,7 @@ class Matrix:
                 inner = ", ".join(fl.replace("\\mathbb{Q}(", "").rstrip(")")
                                     for fl in uniq)
                 field_label = "\\mathbb{Q}(" + inner + ")"   
-        return SpectreResult(out, field_label)
+        return Spectre(out, field_label)
 
     def spectre(self, field=None):
         from field import QQ, AlgebraicField, Field
@@ -522,7 +522,7 @@ class Matrix:
                 out.append((lam, mult))
                 extensions.append(K)
         splitting = Field.compositum(extensions, base=field)
-        return SpectreResult(out, splitting)
+        return Spectre(out, splitting)
 
     def eigenvects(self, field=None):
         """List of (eigenvalue: Scalar, algebraic_multiplicity, [eigenvectors]).
@@ -554,7 +554,7 @@ class Matrix:
                 lam = Scalar(K.generator, K)
             evecs = self._eigenspace(lam)
             out.append((lam, mult, evecs))
-        return EigenResult(out)
+        return EigenSystem(out)
 
     # ---- LaTeX ----------------------------------------------------
 
@@ -642,7 +642,7 @@ class MatrixList:
         parts = [M._stripped_repr_latex() for M in self._mlist]
         return "$\\left(" + ",\\, ".join(parts) + "\\right)$"
 
-class EigenResult:
+class EigenSystem:
     """The return value of Matrix.eigenvects(): list-like over
     (eigenvalue, algebraic_multiplicity, [eigenvectors]), with a
     LaTeX display showing the whole spectrum as a table.
@@ -661,7 +661,7 @@ class EigenResult:
         return self._triples[i]
 
     def __repr__(self):
-        return f"EigenResult({self._triples!r})"
+        return f"EigenSystem({self._triples!r})"
 
     def _repr_latex_(self):
         rows = []
@@ -684,7 +684,7 @@ class EigenResult:
         body = " \\\\\n ".join(rows)
         return ("$\\begin{array}{ccl}\n" + body + "\n\\end{array}$")
     
-class SpectreResult:
+class Spectre:
     """The return value of Matrix.spectre(): list-like over
     (eigenvalue, algebraic_multiplicity), with the splitting field
     attached as a Field."""
@@ -704,7 +704,7 @@ class SpectreResult:
         return self._pairs[i]
 
     def __repr__(self):
-        return (f"SpectreResult({self._pairs!r}, "
+        return (f"Spectre({self._pairs!r}, "
                 f"field={self.field.latex()!r})")
 
     def _repr_latex_(self):

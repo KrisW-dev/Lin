@@ -377,6 +377,31 @@ def parse_linear(text, domain_names):
                                        domain_names, text))
     return result
 
+def parse_polynomial(text, var="x"):
+    """Parse a polynomial expression in ``var``, returning the list of
+    coefficients in ascending order (as Fractions).
+
+    Accepts implicit multiplication (``2x``) and ``^`` for exponentiation
+    (``x^2``).
+    """
+    from sympy.parsing.sympy_parser import (
+        parse_expr, standard_transformations,
+        implicit_multiplication_application, convert_xor,
+    )
+    from sympy import Symbol, Poly, QQ
+    from fractions import Fraction
+
+    x = Symbol(var)
+    transformations = (
+        standard_transformations
+        + (implicit_multiplication_application, convert_xor)
+    )
+    expr = parse_expr(text, local_dict={var: x},
+                      transformations=transformations)
+    poly = Poly(expr, x, domain=QQ)   # raises PolynomialError if not poly
+    coeffs = poly.all_coeffs()        # descending
+    return [Fraction(int(c.p), int(c.q)) for c in reversed(coeffs)]
+
 # --------------------------------------------------------------------------
 # Top-level splitting for parse_linear
 # --------------------------------------------------------------------------

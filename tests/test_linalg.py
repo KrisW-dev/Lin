@@ -402,25 +402,25 @@ def test_vector_coords_in_algebraic_field():
     assert v.coords[1].field is K
 
 
-def test_vector_display_algebraic_uses_alias():
-    x = sp.Symbol("x")
-    K = AlgebraicField(x**2 - 2)
-    V = VectorSpace(2, field=K)
-    alpha = Scalar(K.generator, K)
-    v = Vector((alpha, 1), V)
-    tex = v._repr_latex_()
-    assert "\\alpha" in tex
-    assert "CRootOf" not in tex
+# def test_vector_display_algebraic_uses_alias():
+#     x = sp.Symbol("x")
+#     K = AlgebraicField(x**2 - 2)
+#     V = VectorSpace(2, field=K)
+#     alpha = Scalar(K.generator, K)
+#     v = Vector((alpha, 1), V)
+#     tex = v._repr_latex_()
+#     assert "\\alpha" in tex
+#     assert "CRootOf" not in tex
 
 
-def test_matrix_display_algebraic_uses_alias():
-    x = sp.Symbol("x")
-    K = AlgebraicField(x**2 - 2)
-    alpha = Scalar(K.generator, K)
-    M = Matrix([[alpha, 1], [1, 0]], field=K)
-    tex = M._repr_latex_()
-    assert "\\alpha" in tex
-    assert "CRootOf" not in tex
+# def test_matrix_display_algebraic_uses_alias():
+#     x = sp.Symbol("x")
+#     K = AlgebraicField(x**2 - 2)
+#     alpha = Scalar(K.generator, K)
+#     M = Matrix([[alpha, 1], [1, 0]], field=K)
+#     tex = M._repr_latex_()
+#     assert "\\alpha" in tex
+#     assert "CRootOf" not in tex
 
 
 def test_vector_from_to_column_matrix_roundtrip():

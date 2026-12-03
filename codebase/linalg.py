@@ -469,6 +469,146 @@ class Subspace:
                 f"{self.ambient!r} vs {other.ambient!r}")
         return self.ambient.sum(self, other)
 
+    def intersection(self, other):
+        r"""The intersection $S \cap T$ of two subspaces, as a :class:`Subspace`.
+
+        **Algorithm.**  Let $B_S = (s_1, \ldots, s_k)$ be a basis of $S$
+        and $B_T = (t_1, \ldots, t_l)$ a basis of $T$, both viewed as
+        columns of matrices
+
+        $$
+            B_S = \begin{pmatrix} s_1 & \cdots & s_k \end{pmatrix} \in \mathbb{Q}^{n \times k},
+            \qquad
+            B_T = \begin{pmatrix} t_1 & \cdots & t_l \end{pmatrix} \in \mathbb{Q}^{n \times l}.
+        $$
+
+        A vector $v$ lies in $S \cap T$ iff there exist coordinate vectors
+        $x \in \mathbb{Q}^k$ and $y \in \mathbb{Q}^l$ with
+
+        $$
+            v = B_S\, x = B_T\, y.
+        $$
+
+        Equivalently, $(x, y) \in \mathbb{Q}^{k+l}$ lies in the kernel of
+        the block matrix
+
+        $$
+            M = \begin{pmatrix} B_S & -B_T \end{pmatrix} \in \mathbb{Q}^{n \times (k+l)}.
+        $$
+
+        So:
+
+        1. Form $M = [\,B_S \mid -B_T\,]$.
+        2. Compute a basis of $\ker M$; each kernel vector is a pair
+        $(x, y) \in \mathbb{Q}^k \times \mathbb{Q}^l$ with $B_S\, x = B_T\, y$.
+        3. Map each kernel vector back through $B_S$: the vectors
+        $B_S\, x$ span $S \cap T$.
+        4. Trim to a basis (the :class:`Subspace` constructor does this via
+        a rank computation).
+
+        **Edge cases.**  If $S = \{0\}$ or $T = \{0\}$, the intersection is
+        $\{0\}$; we short-circuit.  If $S \subseteq T$ or $T \subseteq S$,
+        the algorithm returns the smaller subspace (the kernel of $M$ is
+        large enough that the spanning set produces the whole smaller
+        subspace).
+
+        **Ambient.**  Both subspaces must share an ambient space; a
+        :class:`ValueError` is raised otherwise.  Only primary spaces
+        (``is_dual=False``) are supported in Stage 1.
+
+        **Example.**
+
+        >>> V = VectorSpace(3)
+        >>> e1 = Vector((1, 0, 0), V); e2 = Vector((0, 1, 0), V)
+        >>> S = V.subspace([e1, e2])           # the xy-plane
+        >>> T = V.subspace([e2])               # the y-axis
+        >>> S.intersection(T).dim
+        1
+        """
+        if not isinstance(other, Subspace):
+            return NotImplemented
+        if other.ambient != self.ambient:
+            raise ValueError(
+                f"intersection: different ambient spaces "
+                f"{self.ambient!r} vs {other.ambient!r}")
+        if self.dim == 0 or other.dim == 0:
+            return Subspace(self.ambient, VectorList.empty())
+        n = self.ambient.dim
+        k, l = self.dim, other.dim
+        # [B_S | -B_T], n x (k+l)
+        cols = ([list(b.canonical_coords()) for b in self._basis]
+                + [[-c for c in b.canonical_coords()] for b in other._basis])
+        M = Matrix(cols, field=self.ambient.field).T()
+        # kernel of M: (k+l) x 1 columns, coordinates (x; y)
+        ker = M.nullspace()
+        if not ker:
+            return Subspace(self.ambient, VectorList.empty())
+        # B_S as an n x k matrix
+        BS = Matrix([list(b.canonical_coords()) for b in self._basis],
+                    field=self.ambient.field).T()
+        basis = []
+        for v in ker:
+            # first k coords are x; intersection point is B_S . x
+            x = Matrix([[v[i, 1]] for i in range(1, k + 1)],
+                    field=self.ambient.field)
+            vec = BS * x                                 # n x 1
+            basis.append(Vector.from_column_matrix(vec, self.ambient))
+        return Subspace(self.ambient, VectorList(basis))
+
+    def is_direct_with(self, other):
+        """True iff S ∩ T = {0} (the sum is direct)."""
+        if not isinstance(other, Subspace):
+            return NotImplemented
+        if other.ambient != self.ambient:
+            raise ValueError(
+                f"is_direct_with: different ambient spaces")
+        return self.intersection(other).dim == 0
+
+    def is_supplementary(self, other):
+        """True iff S ⊕ T = V, i.e. S + T = V and S ∩ T = {0}."""
+        if not isinstance(other, Subspace):
+            return NotImplemented
+        if other.ambient != self.ambient:
+            raise ValueError(
+                f"is_supplementary: different ambient spaces")
+        return (self.dim + other.dim == self.ambient.dim
+                and self.intersection(other).dim == 0)
+
+    def direct_sum(self, other):
+        """S ⊕ T, if S ∩ T = {0}.  Raises otherwise."""
+        if not self.is_direct_with(other):
+            raise ValueError(
+                f"direct_sum: intersection is non-trivial "
+                f"(dim = {self.intersection(other).dim})")
+        return self + other
+
+    def supplement(self):
+        """
+            A subspace T of the ambient with S ⊕ T = ambient.
+
+            Greedy algorithm (just basis completion)     
+        """
+        ambient = self.ambient
+        if self.dim == ambient.dim:
+            return Subspace(ambient, VectorList.empty())    # S = V, T = {0}
+        if self.dim == 0:
+            return Subspace(ambient, ambient.canonical_basis())   # S = {0}, T = V
+        # Build [B_S | e_1 | ... | e_n], find the pivot columns past the
+        # first k.  Those pivot columns give a supplement.
+        BS = [list(b.canonical_coords()) for b in self._basis]
+        Es = [list(e.canonical_coords()) for e in ambient.canonical_basis()]
+        M = Matrix(BS + Es, field=ambient.field).T()        # n x (k+n)
+        _, pivots = M.rref()
+        # pivot columns > k+1 (i.e. > len(BS)) point to e_j's that
+        # are independent of B_S; take those
+        new_basis = []
+        for p in pivots:
+            if p > len(BS):
+                # p is a 1-based index into [BS | Es]; Es starts at len(BS)+1
+                e = Es[p - len(BS) - 1]
+                new_basis.append(Vector(tuple(e), ambient))
+        return Subspace(ambient, VectorList(new_basis))
+
     def __repr__(self):
         return f"Subspace({self.ambient!r}, {self._basis!r})"
 
