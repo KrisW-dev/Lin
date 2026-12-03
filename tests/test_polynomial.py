@@ -64,9 +64,8 @@ def test_scalar_display_algebraic_uses_alias():
     K = AlgebraicField(x**2 - 2)
     a = Scalar(K.generator, K)
     tex = a._repr_latex_()
-    assert "\\alpha" in tex
+    assert "\\sqrt" in tex
     assert "CRootOf" not in tex
-    assert "sqrt" not in tex
 
 
 def test_scalar_display_linear_combination():
@@ -74,7 +73,7 @@ def test_scalar_display_linear_combination():
     K = AlgebraicField(x**2 - 2)
     s = Scalar(1, K) + 2 * Scalar(K.generator, K)   # 1 + 2α
     tex = s._repr_latex_()
-    assert "\\alpha" in tex
+    assert "\\sqrt" in tex
     assert "1" in tex and "2" in tex
 
 
@@ -139,7 +138,7 @@ def test_polynomial_display_algebraic_coeffs():
     K = AlgebraicField(x**2 - 2)
     p = Polynomial([1, K.generator], K)        # 1 + αx
     tex = p._repr_latex_()
-    assert "\\alpha" in tex
+    assert "\\sqrt" in tex
 
 def test_polynomial_factor_returns_factorization():
     # p(x) = x^2 - 5x - 2 = (x - ?)... actually pick a factorable example
@@ -172,6 +171,52 @@ def test_factorization_display_with_multiplicity():
     F = p.factor()
     tex = F._repr_latex_()
     assert "^{2}" in tex
+
+# phase 1 1/2
+
+def test_factor_over_splitting_field_galois():
+    from polynomial import Polynomial
+    from field import QQ
+    p = Polynomial("x^2 - 5")
+    F = p.factor_over_splitting_field()
+    assert len(F) == 2
+    assert all(f.degree == 1 for f, m in F)
+    assert F.field == QQ
+    assert F.splitting_field.latex() == "\\mathbb{Q}(\\sqrt{5})"
+
+
+def test_factor_over_splitting_field_rational():
+    from polynomial import Polynomial
+    p = Polynomial("x^2 - 1")
+    F = p.factor_over_splitting_field()
+    assert len(F) == 2
+    assert F.splitting_field == F.field     # no extension
+    tex = F._repr_latex_()
+    assert "\\textrm{over}" not in tex
+
+
+def test_factor_over_splitting_field_not_galois():
+    from polynomial import Polynomial
+    p = Polynomial("x^3 - 2")
+    with raises(ValueError):
+        p.factor_over_splitting_field()
+
+
+def test_factor_over_splitting_field_compositum():
+    from polynomial import Polynomial
+    p = Polynomial("x^4 - 8x^2 + 15")       # (x^2 - 5)(x^2 - 3)
+    F = p.factor_over_splitting_field()
+    assert len(F) == 4
+    lat = F.splitting_field.latex()
+    assert "sqrt{5}" in lat and "sqrt{3}" in lat
+
+
+def test_factor_over_splitting_field_multiplicities():
+    from polynomial import Polynomial
+    p = Polynomial("x^4 - 10x^2 + 25")      # (x^2 - 5)^2
+    F = p.factor_over_splitting_field()
+    assert len(F) == 2                       # two distinct linear factors
+    assert all(m == 2 for f, m in F)
 
 
 if __name__ == "__main__":

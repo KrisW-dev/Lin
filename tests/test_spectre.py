@@ -43,13 +43,68 @@ def test_spectre_rotation():
     assert lam.field.degree == 2
 
 def test_spectre_algebraic_display():
-    # display the eigenvalue with alias, not CRootOf
     A = Matrix([[0, 2], [1, 0]])
     spec = A.spectre()
-    lam, _ = spec[0]
+    lam, _ = list(spec)[0]        # use list() to avoid __getitem__ ambiguity
     tex = lam._repr_latex_()
-    assert "\\alpha" in tex
+    assert "\\sqrt{2}" in tex
+    assert "\\alpha" not in tex
     assert "CRootOf" not in tex
+
+# algebraic field cosmetics
+
+def test_spectre_field_label_rational():
+    A = Matrix([[1, 0], [0, 2]])
+    spec = A.spectre()
+    tex = spec._repr_latex_()
+    assert "\\mathbb{Q}" in tex
+    assert "sqrt" not in tex
+
+
+def test_field_latex_sqrt2():
+    import sympy as sp
+    from field import AlgebraicField
+    x = sp.Symbol("x")
+    K = AlgebraicField(x**2 - 2)
+    assert K.field_latex() == "\\mathbb{Q}(\\sqrt{2})"
+
+def test_field_latex_sqrt5():
+    import sympy as sp
+    from field import AlgebraicField
+    x = sp.Symbol("x")
+    K = AlgebraicField(x**2 - 5)
+    assert K.field_latex() == "\\mathbb{Q}(\\sqrt{5})"
+
+def test_field_latex_i():
+    import sympy as sp
+    from field import AlgebraicField
+    x = sp.Symbol("x")
+    K = AlgebraicField(x**2 + 1)
+    assert K.field_latex() == "\\mathbb{Q}(\\sqrt{-1})"
+
+
+def test_spectre_displays_root_as_radical():
+    A = Matrix([[0, 5], [1, 0]])
+    spec = A.spectre()
+    lam, _ = list(spec)[0]
+    tex = lam._repr_latex_()
+    assert "\\sqrt{5}" in tex
+    assert "\\alpha" not in tex
+
+
+def test_spectre_2022_A_labels():
+    A = Matrix([
+        [-31, -23, -16,  12, 120, -17],
+        [ -3,   7,   0, -12,  60, -21],
+        [-28, -14,  -9,  -4, 152, -30],
+        [-36, -20, -16,  -1, 192, -32],
+        [ -9,  -5,  -4,   0,  47,  -8],
+        [ -1,   1,   0,  -4,  20,  -3],
+    ])
+    tex = A.spectre()._repr_latex_()
+    assert "\\mathbb{Q}" in tex
+    # multiplicities shown as powers
+    assert "^{2}" in tex
 
 if __name__ == "__main__":
     failed = 0

@@ -120,6 +120,40 @@ def test_algebraic_field_cyclotomic_5():
     for k in range(1, 5):
         assert sp.rem(x**k - 1, f, x) != 0
 
+def test_compositum_single():
+    import sympy as sp
+    from field import AlgebraicField, Field
+    x = sp.Symbol("x")
+    K = AlgebraicField(x**2 - 5)
+    C = Field.compositum([K])
+    assert C.latex() == "\\mathbb{Q}(\\sqrt{5})"
+
+
+def test_compositum_multiple():
+    import sympy as sp
+    from field import AlgebraicField, Field
+    x = sp.Symbol("x")
+    K5 = AlgebraicField(x**2 - 5)
+    K3 = AlgebraicField(x**2 - 3)
+    C = Field.compositum([K5, K3])
+    lat = C.latex()
+    assert "\\sqrt{5}" in lat and "\\sqrt{3}" in lat
+    assert lat.startswith("\\mathbb{Q}(") and lat.endswith(")")
+
+
+def test_compositum_empty():
+    from field import QQ, Field
+    assert Field.compositum([]) == QQ
+
+
+def test_compositum_dedup():
+    import sympy as sp
+    from field import AlgebraicField, Field
+    x = sp.Symbol("x")
+    K = AlgebraicField(x**2 - 5)
+    C = Field.compositum([K, K])       # same field twice
+    assert C.latex() == K.latex()      # dedup collapses to single
+
 if __name__ == "__main__":
     failed = 0
     total = 0

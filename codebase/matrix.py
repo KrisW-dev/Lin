@@ -462,16 +462,17 @@ class Matrix:
         raise RuntimeError("minimal polynomial not found (should be unreachable)")
 
     def spectre(self, field=None):
-        if not self.is_square:
-            raise ValueError("charpoly: matrix is not square")
-        
+
         from field import QQ, AlgebraicField
         from polynomial import Scalar
-        
+
+        if not self.is_square:
+            raise ValueError("spectre: matrix is not square")
         if field is None:
             field = QQ
         factorization = self.charpoly(field).factor()
         out = []
+        field_labels = []
         for f_poly, mult in factorization:
             if f_poly.degree == 1:
                 lam = -(f_poly[0] / f_poly[1])
@@ -480,7 +481,48 @@ class Matrix:
                 K = AlgebraicField(f_poly.to_sympy_poly(), alias="\\alpha")
                 lam = Scalar(K.generator, K)
                 out.append((lam, mult))
-        return SpectreResult(out)
+                field_labels.append(K.field_latex())
+        # the splitting field label: QQ if no extensions, else the list
+
+        if not field_labels:
+            field_label = "\\mathbb{Q}"
+        else:
+            # deduplicate while preserving order
+            seen = set()
+            uniq = []
+            for fl in field_labels:
+                if fl not in seen:
+                    seen.add(fl)
+                    uniq.append(fl)
+            if len(uniq) == 1:
+                field_label = uniq[0]
+            else:
+                inner = ", ".join(fl.replace("\\mathbb{Q}(", "").rstrip(")")
+                                    for fl in uniq)
+                field_label = "\\mathbb{Q}(" + inner + ")"   
+        return SpectreResult(out, field_label)
+
+    def spectre(self, field=None):
+        from field import QQ, AlgebraicField, Field
+        from polynomial import Scalar
+        if not self.is_square:
+            raise ValueError("spectre: matrix is not square")
+        if field is None:
+            field = QQ
+        factorization = self.charpoly(field).factor()
+        out = []
+        extensions = []
+        for f_poly, mult in factorization:
+            if f_poly.degree == 1:
+                lam = -(f_poly[0] / f_poly[1])
+                out.append((lam, mult))
+            else:
+                K = AlgebraicField(f_poly.to_sympy_poly(), alias="\\alpha")
+                lam = Scalar(K.generator, K)
+                out.append((lam, mult))
+                extensions.append(K)
+        splitting = Field.compositum(extensions, base=field)
+        return SpectreResult(out, splitting)
 
     def eigenvects(self, field=None):
         """List of (eigenvalue: Scalar, algebraic_multiplicity, [eigenvectors]).
@@ -641,14 +683,16 @@ class EigenResult:
             rows.append(row)
         body = " \\\\\n ".join(rows)
         return ("$\\begin{array}{ccl}\n" + body + "\n\\end{array}$")
-
+    
 class SpectreResult:
-    """The return value of Matrix.eigenvects(): list over
-    (eigenvalue, algebraic_multiplicity).
-    """
+    """The return value of Matrix.spectre(): list-like over
+    (eigenvalue, algebraic_multiplicity), with the splitting field
+    attached as a Field."""
 
-    def __init__(self, pairs):
+    def __init__(self, pairs, field=None):
+        from field import QQ
         self._pairs = list(pairs)
+        self.field = field if field is not None else QQ
 
     def __iter__(self):
         return iter(self._pairs)
@@ -660,13 +704,17 @@ class SpectreResult:
         return self._pairs[i]
 
     def __repr__(self):
-        return f"SpectreResult({self._pairs!r})"
+        return (f"SpectreResult({self._pairs!r}, "
+                f"field={self.field.latex()!r})")
 
     def _repr_latex_(self):
+        from field import QQ
         latex_pairs = []
         for lam, alg in self._pairs:
-            latex_pairs.append(f"({lam._latex_inner()},{alg})")
+            latex_pairs.append(f"({lam._latex_inner()},{{{alg}}})")
         body = ",".join(latex_pairs)
-        return ("$\\left\\{" + body + "\\right\\}$")
-
+        if self.field == QQ:
+            return "$\\left\\{" + body + "\\right\\}$"
+        return ("$\\left\\{" + body + "\\right\\}\\;\\;\\; \\textrm{over}"
+                + "\\;\\;" + self.field.latex() + "$")
 

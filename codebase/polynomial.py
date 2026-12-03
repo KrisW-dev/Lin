@@ -13,11 +13,45 @@ except ImportError:
     _HAVE_IPYTHON = False
 
 def _scalar_latex(value, field):
-    """Render a SymPy expression as LaTeX, replacing the field's
-    generator with its alias when the field is algebraic."""
+    # Note: this SymPy version's CRootOf has .poly (not .minpoly) and no
+    # .to_root().  AlgebraicNumber has .minpoly.  We try both, and compare
+    # by polynomial, substituting with field.root_display() — which is
+    # constructed from the polynomial coefficients directly, so it works
+    # for both representations.
     if isinstance(field, AlgebraicField):
+        root = field.root_display()
         alias_sym = sp.Symbol(field._alias.strip("\\"))
-        value = value.subs(field.generator, alias_sym)
+        target = root if root is not None else alias_sym
+        field_poly_expr = field.polynomial.as_expr()
+
+        def _get_poly(e):
+            for attr in ("minpoly", "poly"):
+                if hasattr(e, attr):
+                    p = getattr(e, attr)
+                    try:
+                        return p.as_expr()
+                    except AttributeError:
+                        return p
+            return None
+
+        def _to_target(e):
+            if isinstance(e, sp.CRootOf) or e.__class__.__name__ == "AlgebraicNumber":
+                try:
+                    p = _get_poly(e)
+                    if p is not None and sp.simplify(p - field_poly_expr) == 0:
+                        return target
+                except Exception:
+                    pass
+            return e
+
+        try:
+            value = value.subs(field.generator, target)
+        except Exception:
+            pass
+        value = value.replace(
+            lambda e: isinstance(e, sp.CRootOf) or e.__class__.__name__ == "AlgebraicNumber",
+            _to_target,
+        )
     return sp.latex(value)
 
 class Scalar:
@@ -35,6 +69,7 @@ class Scalar:
                     f"in {value.field!r}; build explicitly")
             return value._sympy
         return sp.sympify(value)
+
 
     # ---- arithmetic ------------------------------------------------
 
@@ -101,11 +136,17 @@ class Polynomial:
     """A polynomial over a Field, as an ascending list of Scalars."""
 
     def __init__(self, coeffs, field=None):
+        from field import QQ
         if field is None:
             field = QQ
         self.field = field
-        self._coeffs = [c if isinstance(c, Scalar) else Scalar(c, field)
-                        for c in coeffs]
+        if isinstance(coeffs, str):
+            from parser import parse_polynomial
+            # parse in x, then lift each Fraction to a Scalar over field
+            rationals = parse_polynomial(coeffs)
+            self._coeffs = [Scalar(r, field) for r in rationals]
+        else:
+            self._coeffs = [c if isinstance(c, Scalar) else Scalar(c, field) for c in coeffs]
         self._strip_trailing_zeros()
 
     def _strip_trailing_zeros(self):
@@ -213,6 +254,48 @@ class Polynomial:
                 for fac, mult in factors]
         return Factorization(wrapped, self.field)
 
+    def factor_over_splitting_field(self):
+        """Factor this polynomial over its splitting field (Level 1½,
+        Galois-only).
+
+        For each irreducible factor f of self over self.field:
+
+        - if deg(f) <= 1: already linear;
+        - if deg(f) > 1: build K = self.field(alpha) for a root alpha of f,
+        factor f over K.  If the result is not all linear, f is not Galois
+        over self.field, and its splitting field is strictly larger than K;
+        raise ValueError (Level 2, deferred).
+
+        The splitting field of self is the compositum of all the K's.  The
+        result is a FactorizationOverField whose display shows the field
+        label and the linear factors over it.
+
+        Raises ValueError if any irreducible factor is not Galois.
+        """
+        from field import AlgebraicField, Field, QQ
+
+        factors = self.factor()
+        linearized = []
+        extensions = []
+        for f_poly, mult in factors:
+            if f_poly.degree <= 1:
+                linearized.append((f_poly, mult))
+                continue
+            K = AlgebraicField(f_poly.to_sympy_poly(), alias="\\alpha")
+            pK = Polynomial([Scalar(c._sympy, K) for c in f_poly], K)
+            sub_factors = pK.factor()
+            if not all(f.degree == 1 for f, _ in sub_factors):
+                raise ValueError(
+                    f"factor_over_splitting_field: {f_poly} is not Galois "
+                    f"over {self.field}; its splitting field is strictly "
+                    f"larger than the field of one root.  (Level 2, deferred.)")
+            for sub_f, sub_mult in sub_factors:
+                linearized.append((sub_f, sub_mult * mult))
+            extensions.append(K)
+
+        splitting = Field.compositum(extensions, base=self.field)
+        return FactorizationOverField(linearized, splitting, self.field)
+
     # ---- conversion -----------------------------------------------
 
     @classmethod
@@ -230,6 +313,7 @@ class Polynomial:
 
 
     # ---- display --------------------------------------------------
+
 
     def _repr_latex_(self):
         if not self._coeffs:
@@ -305,3 +389,47 @@ class Factorization:
 
     def __repr__(self):
         return f"Factorization({self._factors!r}, {self.field!r})"
+
+class FactorizationOverField:
+    """A factorization over a splitting field, with the splitting field
+    attached as a Field.
+
+    Each factor is linear over the splitting field (the Level 1½
+    Galois-only condition).  Display is multiplicative:
+    ``(x - 4)(x - 2)(x - 3)^{2}`` over the splitting field, with the
+    field label appended when the splitting field is not the base field.
+    """
+
+    def __init__(self, factors, splitting_field, field):
+        self._factors = list(factors)
+        self.splitting_field = splitting_field
+        self.field = field
+
+    def __iter__(self):
+        return iter(self._factors)
+
+    def __len__(self):
+        return len(self._factors)
+
+    def __getitem__(self, i):
+        return self._factors[i]
+
+    def __repr__(self):
+        return (f"FactorizationOverField({self._factors!r}, "
+                f"splitting_field={self.splitting_field.latex()!r})")
+
+    def _repr_latex_(self):
+        if not self._factors:
+            return "$1$"
+        parts = []
+        for fac, mult in self._factors:
+            inner = fac._repr_latex_().strip("$")
+            part = f"({inner})"
+            if mult != 1:
+                part += "^{" + str(mult) + "}"
+            parts.append(part)
+        body = " ".join(parts)
+        if self.splitting_field == self.field:
+            return "$" + body + "$"
+        return ("$" + body + "\\;\\;\\; \\textrm{over}"
+                + "\\;\\;" + self.splitting_field.latex() + "$")
